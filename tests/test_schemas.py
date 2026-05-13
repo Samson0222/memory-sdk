@@ -1,0 +1,175 @@
+"""Tests for memory_sdk.schemas — Pydantic model validation."""
+
+from datetime import datetime
+
+import pytest
+from pydantic import ValidationError
+
+from memory_sdk.schemas import (
+    ExtractedFact,
+    MemoryPayload,
+    SearchQuery,
+    SubstrateSection,
+)
+
+
+class TestMemoryPayload:
+    def test_valid_creation(self) -> None:
+        payload = MemoryPayload(
+            user_id="user-123",
+            messages=[{"role": "user", "content": "hello"}],
+        )
+        assert payload.user_id == "user-123"
+        assert len(payload.messages) == 1
+
+    def test_session_id_auto_generated(self) -> None:
+        p1 = MemoryPayload(user_id="u", messages=[])
+        p2 = MemoryPayload(user_id="u", messages=[])
+        assert p1.session_id != p2.session_id
+
+    def test_session_id_can_be_set_explicitly(self) -> None:
+        payload = MemoryPayload(user_id="u", messages=[], session_id="my-session")
+        assert payload.session_id == "my-session"
+
+    def test_timestamp_auto_generated(self) -> None:
+        payload = MemoryPayload(user_id="u", messages=[])
+        assert isinstance(payload.timestamp, datetime)
+
+    def test_missing_user_id_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            MemoryPayload(messages=[])  # type: ignore[call-arg]
+
+    def test_missing_messages_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            MemoryPayload(user_id="u")  # type: ignore[call-arg]
+
+
+class TestExtractedFact:
+    def _valid_fact(self, **overrides) -> dict:
+        base = {
+            "user_id": "user-abc",
+            "session_id": "sess-xyz",
+            "fact_text": "The backend was migrated from Flask to FastAPI.",
+            "importance_score": 0.9,
+        }
+        return {**base, **overrides}
+
+    def test_valid_creation(self) -> None:
+        fact = ExtractedFact(**self._valid_fact())
+        assert fact.fact_text == "The backend was migrated from Flask to FastAPI."
+        assert fact.importance_score == 0.9
+
+    def test_memory_id_auto_generated(self) -> None:
+        f1 = ExtractedFact(**self._valid_fact())
+        f2 = ExtractedFact(**self._valid_fact())
+        assert f1.memory_id != f2.memory_id
+
+    def test_timestamp_auto_generated(self) -> None:
+        fact = ExtractedFact(**self._valid_fact())
+        assert isinstance(fact.timestamp, datetime)
+
+    def test_importance_score_below_zero_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            ExtractedFact(**self._valid_fact(importance_score=-0.01))
+
+    def test_importance_score_above_one_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            ExtractedFact(**self._valid_fact(importance_score=1.01))
+
+    def test_importance_score_boundary_zero_is_valid(self) -> None:
+        fact = ExtractedFact(**self._valid_fact(importance_score=0.0))
+        assert fact.importance_score == 0.0
+
+    def test_importance_score_boundary_one_is_valid(self) -> None:
+        fact = ExtractedFact(**self._valid_fact(importance_score=1.0))
+        assert fact.importance_score == 1.0
+
+    def test_hot_consolidation_threshold_score_is_valid(self) -> None:
+        fact = ExtractedFact(**self._valid_fact(importance_score=0.85))
+        assert fact.importance_score == 0.85
+
+    def test_missing_fact_text_raises(self) -> None:
+        data = self._valid_fact()
+        del data["fact_text"]
+        with pytest.raises(ValidationError):
+            ExtractedFact(**data)
+
+    def test_missing_user_id_raises(self) -> None:
+        data = self._valid_fact()
+        del data["user_id"]
+        with pytest.raises(ValidationError):
+            ExtractedFact(**data)
+
+
+class TestSubstrateSection:
+    def test_valid_creation(self) -> None:
+        section = SubstrateSection(
+            section_name="Active Stack",
+            content="Using FastAPI + PostgreSQL",
+        )
+        assert section.section_name == "Active Stack"
+        assert section.content == "Using FastAPI + PostgreSQL"
+
+    def test_missing_section_name_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            SubstrateSection(content="some content")  # type: ignore[call-arg]
+
+    def test_missing_content_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            SubstrateSection(section_name="Header")  # type: ignore[call-arg]
+
+    def test_empty_content_is_valid(self) -> None:
+        section = SubstrateSection(section_name="Empty Section", content="")
+        assert section.content == ""
+
+
+class TestSearchQuery:
+    def test_defaults(self) -> None:
+        q = SearchQuery(query="What database are we using?")
+        assert q.dense_weight == 0.7
+        assert q.sparse_weight == 0.3
+        assert q.top_k == 10
+        assert q.offset == 0
+        assert q.user_id is None
+        assert q.before is None
+        assert q.after is None
+
+    def test_custom_weights(self) -> None:
+        q = SearchQuery(query="test", dense_weight=0.5, sparse_weight=0.5)
+        assert q.dense_weight == 0.5
+        assert q.sparse_weight == 0.5
+
+    def test_weight_below_zero_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            SearchQuery(query="test", dense_weight=-0.1)
+
+    def test_weight_above_one_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            SearchQuery(query="test", sparse_weight=1.1)
+
+    def test_top_k_must_be_positive(self) -> None:
+        with pytest.raises(ValidationError):
+            SearchQuery(query="test", top_k=0)
+
+    def test_offset_cannot_be_negative(self) -> None:
+        with pytest.raises(ValidationError):
+            SearchQuery(query="test", offset=-1)
+
+    def test_temporal_filters(self) -> None:
+        now = datetime.utcnow()
+        q = SearchQuery(query="test", after=now, before=now)
+        assert q.after == now
+        assert q.before == now
+
+    def test_user_id_filter(self) -> None:
+        q = SearchQuery(query="test", user_id="user-999")
+        assert q.user_id == "user-999"
+
+    def test_pagination(self) -> None:
+        q = SearchQuery(query="test", top_k=25, offset=50)
+        assert q.top_k == 25
+        assert q.offset == 50
+
+    def test_missing_query_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            SearchQuery()  # type: ignore[call-arg]
