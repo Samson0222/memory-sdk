@@ -18,4 +18,16 @@ build-backend = "hatchling.build"
 packages = ["src/memory_sdk"]
 
 [dependency-groups]
-dev = []
+dev = [
+    "pytest>=9.0.3",
+    "pytest-asyncio>=1.3.0",
+    "ruff>=0.15.12",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+src = ["src"]
+line-length = 88
