@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from memory_sdk.config import MemoryConfig
+from memory_sdk.config import MemoryConfig, get_settings
 
 
 def fresh_config(**env_overrides) -> MemoryConfig:
@@ -126,3 +126,28 @@ class TestMemoryConfigValidation:
         monkeypatch.setenv("DEDUP_SIMILARITY_THRESHOLD", "-0.1")
         with pytest.raises(ValidationError):
             MemoryConfig(_env_file=None)
+
+
+class TestGetSettings:
+    def setup_method(self) -> None:
+        get_settings.cache_clear()
+
+    def teardown_method(self) -> None:
+        get_settings.cache_clear()
+
+    def test_returns_memory_config_instance(self) -> None:
+        config = get_settings()
+        assert isinstance(config, MemoryConfig)
+
+    def test_returns_same_instance_on_repeated_calls(self) -> None:
+        c1 = get_settings()
+        c2 = get_settings()
+        assert c1 is c2
+
+    def test_cache_clear_allows_fresh_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("LOCAL_JSON_DIR", ".custom_state")
+        get_settings.cache_clear()
+        config = get_settings()
+        assert config.LOCAL_JSON_DIR == ".custom_state"

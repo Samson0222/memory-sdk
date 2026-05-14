@@ -1,11 +1,12 @@
 """Tests for memory_sdk.schemas — Pydantic model validation."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 from pydantic import ValidationError
 
 from memory_sdk.schemas import (
+    ChatMessage,
     ExtractedFact,
     MemoryPayload,
     SearchQuery,
@@ -13,14 +14,46 @@ from memory_sdk.schemas import (
 )
 
 
+class TestChatMessage:
+    def test_user_role_valid(self) -> None:
+        msg = ChatMessage(role="user", content="hello")
+        assert msg.role == "user"
+
+    def test_assistant_role_valid(self) -> None:
+        msg = ChatMessage(role="assistant", content="hi there")
+        assert msg.role == "assistant"
+
+    def test_system_role_valid(self) -> None:
+        msg = ChatMessage(role="system", content="You are helpful.")
+        assert msg.role == "system"
+
+    def test_invalid_role_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            ChatMessage(role="human", content="hey")  # type: ignore[arg-type]
+
+    def test_missing_content_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            ChatMessage(role="user")  # type: ignore[call-arg]
+
+    def test_missing_role_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            ChatMessage(content="hello")  # type: ignore[call-arg]
+
+
 class TestMemoryPayload:
-    def test_valid_creation(self) -> None:
+    def test_valid_creation_with_dict(self) -> None:
         payload = MemoryPayload(
             user_id="user-123",
             messages=[{"role": "user", "content": "hello"}],
         )
         assert payload.user_id == "user-123"
         assert len(payload.messages) == 1
+        assert isinstance(payload.messages[0], ChatMessage)
+
+    def test_valid_creation_with_chat_message(self) -> None:
+        msg = ChatMessage(role="assistant", content="Sure!")
+        payload = MemoryPayload(user_id="u", messages=[msg])
+        assert payload.messages[0].role == "assistant"
 
     def test_session_id_auto_generated(self) -> None:
         p1 = MemoryPayload(user_id="u", messages=[])
@@ -31,9 +64,20 @@ class TestMemoryPayload:
         payload = MemoryPayload(user_id="u", messages=[], session_id="my-session")
         assert payload.session_id == "my-session"
 
-    def test_timestamp_auto_generated(self) -> None:
+    def test_timestamp_is_timezone_aware(self) -> None:
         payload = MemoryPayload(user_id="u", messages=[])
-        assert isinstance(payload.timestamp, datetime)
+        assert payload.timestamp.tzinfo is not None
+
+    def test_timestamp_is_utc(self) -> None:
+        payload = MemoryPayload(user_id="u", messages=[])
+        assert payload.timestamp.utcoffset().total_seconds() == 0  # type: ignore[union-attr]
+
+    def test_invalid_message_role_raises(self) -> None:
+        with pytest.raises(ValidationError):
+            MemoryPayload(
+                user_id="u",
+                messages=[{"role": "human", "content": "hi"}],
+            )
 
     def test_missing_user_id_raises(self) -> None:
         with pytest.raises(ValidationError):
@@ -64,9 +108,13 @@ class TestExtractedFact:
         f2 = ExtractedFact(**self._valid_fact())
         assert f1.memory_id != f2.memory_id
 
-    def test_timestamp_auto_generated(self) -> None:
+    def test_timestamp_is_timezone_aware(self) -> None:
         fact = ExtractedFact(**self._valid_fact())
-        assert isinstance(fact.timestamp, datetime)
+        assert fact.timestamp.tzinfo is not None
+
+    def test_timestamp_is_utc(self) -> None:
+        fact = ExtractedFact(**self._valid_fact())
+        assert fact.timestamp.utcoffset().total_seconds() == 0  # type: ignore[union-attr]
 
     def test_importance_score_below_zero_raises(self) -> None:
         with pytest.raises(ValidationError):
@@ -134,10 +182,19 @@ class TestSearchQuery:
         assert q.before is None
         assert q.after is None
 
-    def test_custom_weights(self) -> None:
+    def test_custom_weights_summing_to_one(self) -> None:
         q = SearchQuery(query="test", dense_weight=0.5, sparse_weight=0.5)
         assert q.dense_weight == 0.5
         assert q.sparse_weight == 0.5
+
+    def test_weights_not_summing_to_one_raises(self) -> None:
+        with pytest.raises(ValidationError, match="sum to 1.0"):
+            SearchQuery(query="test", dense_weight=0.6, sparse_weight=0.6)
+
+    def test_weights_float_epsilon_accepted(self) -> None:
+        # 0.1 + 0.9 has a tiny float representation error; validator must accept it
+        q = SearchQuery(query="test", dense_weight=0.1, sparse_weight=0.9)
+        assert q.dense_weight == 0.1
 
     def test_weight_below_zero_raises(self) -> None:
         with pytest.raises(ValidationError):
@@ -156,7 +213,7 @@ class TestSearchQuery:
             SearchQuery(query="test", offset=-1)
 
     def test_temporal_filters(self) -> None:
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         q = SearchQuery(query="test", after=now, before=now)
         assert q.after == now
         assert q.before == now

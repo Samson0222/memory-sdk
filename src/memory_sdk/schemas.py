@@ -6,11 +6,24 @@ All data flowing between components must be validated through these models.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Literal, Optional
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+
+class ChatMessage(BaseModel):
+    """A single message in a conversation transcript.
+
+    Attributes:
+        role: Speaker role; must be one of ``'system'``, ``'user'``, or
+            ``'assistant'``.
+        content: The message text.
+    """
+
+    role: Literal["system", "user", "assistant"]
+    content: str
 
 
 class MemoryPayload(BaseModel):
@@ -20,15 +33,14 @@ class MemoryPayload(BaseModel):
         session_id: Unique identifier for the conversation session.
         user_id: Caller-supplied identifier for the end user (auth is the
             parent application's responsibility).
-        messages: Ordered list of chat messages as ``{"role": ..., "content": ...}``
-            dicts.
-        timestamp: When the payload was captured; defaults to now (UTC).
+        messages: Ordered list of validated ``ChatMessage`` objects.
+        timestamp: When the payload was captured; timezone-aware UTC.
     """
 
     session_id: str = Field(default_factory=lambda: str(uuid4()))
     user_id: str
-    messages: list[dict[str, str]]
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    messages: list[ChatMessage]
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class ExtractedFact(BaseModel):
@@ -44,7 +56,7 @@ class ExtractedFact(BaseModel):
             resolved to explicit entities before storage.
         importance_score: Float in ``[0.0, 1.0]`` indicating salience.
             Values above ``0.85`` trigger hot consolidation.
-        timestamp: UTC time at which the fact was extracted.
+        timestamp: UTC time at which the fact was extracted; timezone-aware.
     """
 
     memory_id: str = Field(default_factory=lambda: str(uuid4()))
@@ -52,7 +64,7 @@ class ExtractedFact(BaseModel):
     session_id: str
     fact_text: str
     importance_score: float = Field(ge=0.0, le=1.0)
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class SubstrateSection(BaseModel):
@@ -73,9 +85,9 @@ class SubstrateSection(BaseModel):
 class SearchQuery(BaseModel):
     """Parameters for a hybrid archive search.
 
-    Hybrid search blends dense (semantic) and sparse (BM25 / full-text) retrieval.
-    Weights must sum to ``1.0``; the SDK does not enforce this automatically so
-    callers should validate before submission.
+    Hybrid search blends dense (semantic) and sparse (BM25 / full-text)
+    retrieval.  ``dense_weight`` and ``sparse_weight`` are validated to sum
+    exactly to ``1.0`` (within a floating-point epsilon of ``1e-5``).
 
     Attributes:
         query: Natural-language search string.
@@ -99,3 +111,13 @@ class SearchQuery(BaseModel):
     before: Optional[datetime] = None
     after: Optional[datetime] = None
     offset: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def verify_weights_sum(self) -> SearchQuery:
+        """Enforce that dense_weight + sparse_weight == 1.0."""
+        if abs(self.dense_weight + self.sparse_weight - 1.0) > 1e-5:
+            raise ValueError(
+                f"dense_weight ({self.dense_weight}) + sparse_weight "
+                f"({self.sparse_weight}) must sum to 1.0"
+            )
+        return self

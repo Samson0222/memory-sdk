@@ -2,12 +2,17 @@
 Central configuration for the Memory SDK.
 
 All tuneable knobs live here.  Values are loaded from environment variables
-(or a ``.env`` file) via ``pydantic-settings``.  Import the singleton
-``settings`` object rather than instantiating ``MemoryConfig`` directly.
+(or a ``.env`` file) via ``pydantic-settings``.
+
+Use ``get_settings()`` to obtain the cached singleton.  The ``@lru_cache``
+wrapper ensures the ``.env`` file is read only once per process, while still
+allowing tests to clear the cache via ``get_settings.cache_clear()`` and
+re-instantiate with fresh environment state.
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Literal
 
 from pydantic import Field
@@ -143,5 +148,12 @@ class MemoryConfig(BaseSettings):
     )
 
 
-# Singleton — import this rather than instantiating MemoryConfig directly.
-settings = MemoryConfig()
+@lru_cache()
+def get_settings() -> MemoryConfig:
+    """Return the cached ``MemoryConfig`` singleton.
+
+    The configuration is read from environment variables and the ``.env`` file
+    exactly once per process.  Call ``get_settings.cache_clear()`` in tests or
+    when you need to re-read the environment after a change.
+    """
+    return MemoryConfig()
