@@ -167,6 +167,24 @@ class MemoryClient:
                 archive=self._archive,
                 llm_fn=effective_llm_fn,
             )
+        elif cfg.STATE_DB_TYPE == "postgresql" or cfg.VECTOR_DB_TYPE == "pgvector":
+            # PostgresStore implements both BaseVectorStore and BaseStateStore;
+            # a single instance is shared between both engines.
+            from memory_sdk.storage.postgres_store import PostgresStore
+
+            pg_store = PostgresStore(
+                embed_fn=_build_embed_fn(cfg.EMBEDDING_DIMENSION),
+                dsn=cfg.POSTGRES_DSN,
+                vector_size=cfg.EMBEDDING_DIMENSION,
+                dedup_threshold=cfg.DEDUP_SIMILARITY_THRESHOLD,
+            )
+            self._substrate = SubstrateEngine(pg_store)
+            self._archive = ArchiveEngine(pg_store)
+            self._worker = _worker or ConsolidationWorker(
+                substrate=self._substrate,
+                archive=self._archive,
+                llm_fn=effective_llm_fn,
+            )
         else:
             state_store = LocalJsonStore(directory=cfg.LOCAL_JSON_DIR)
             vector_store = QdrantStore(
@@ -289,6 +307,21 @@ class MemoryClient:
         self._validate_user_id(user_id)
         logger.info("get_state: user=%s sections=%s", user_id, section_names)
         return await self._substrate.get_sections(user_id, section_names)
+
+    async def aclose(self) -> None:
+        """Gracefully shut down underlying storage connections.
+
+        Calls ``close()`` on each unique backing store (Archive and Substrate
+        may share the same instance when PostgresStore is used).  Safe to call
+        even when a store has no ``close`` method (e.g., in-memory fallbacks).
+        """
+        seen: set[int] = set()
+        for store in (self._archive._store, self._substrate._store):
+            if id(store) not in seen:
+                seen.add(id(store))
+                if hasattr(store, "close"):
+                    await store.close()
+        logger.info("MemoryClient connections closed")
 
     async def delete_memory(self, user_id: str, memory_id: str) -> bool:
         """Permanently delete a fact from the Deep Archive.
