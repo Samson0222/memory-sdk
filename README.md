@@ -49,18 +49,23 @@ Configuration is managed via environment variables (see `.env.example`).
 | `STATE_DB_TYPE` | State database backend | `postgresql`, `local_json` |
 | `HYBRID_SEARCH_ENABLED` | Enable hybrid search | `true`, `false` |
 
+> [!WARNING]
+> Mixed configurations are unsupported. `VECTOR_DB_TYPE` and `STATE_DB_TYPE` must be strictly compatible (i.e., both must be PostgreSQL, or both must be local/Qdrant).
+
 ## Usage Overview
 
 The single public interface for the SDK is `MemoryClient`.
 
 ```python
 from memory_sdk.client import MemoryClient
+from memory_sdk.schemas import MemoryPayload
 
 # The SDK does not manage authentication; you must provide the user_id.
 client = MemoryClient()
 
 # Example async operations (conceptual)
-# await client.ingest(user_id="user123", payload=...)
+# payload = MemoryPayload(user_id="user123", session_id="ses123", raw_text="...")
+# await client.ingest(payload=payload)
 # results = await client.search(user_id="user123", query="...")
 # state = await client.get_state(user_id="user123")
 ```
@@ -69,7 +74,7 @@ client = MemoryClient()
 
 The SDK provides wrappers for seamless integration with agent frameworks:
 - **LangGraph / OpenAI-schema tools:** 
-  - `Search_Personal_History(query, date_filter)`
+  - `Search_Personal_History(query, before_date, after_date)`
   - `Delete_Memory(memory_id)`
 
 ## Development

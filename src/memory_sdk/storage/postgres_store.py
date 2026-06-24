@@ -19,12 +19,15 @@ Deduplication strategy mirrors QdrantStore:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from typing import Callable, Optional
 
 import asyncpg
 from pgvector.asyncpg import register_vector
+
+from memory_sdk.errors import MemoryStorageError
 
 from memory_sdk.schemas import ExtractedFact, SearchQuery, SubstrateSection
 from memory_sdk.storage.base import BaseStateStore, BaseVectorStore
@@ -65,6 +68,8 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         vector_size: int = 1536,
         dedup_threshold: float = 0.95,
     ) -> None:
+        if not isinstance(vector_size, int) or vector_size <= 0:
+            raise ValueError("vector_size must be a positive integer")
         self._embed_fn = embed_fn
         # asyncpg does not recognise the SQLAlchemy dialect prefix.
         self._dsn: str = dsn.replace("postgresql+asyncpg://", "postgresql://")
@@ -72,6 +77,7 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         self._dedup_threshold: float = dedup_threshold
         self._pool: Optional[asyncpg.Pool] = None
         self._initialized: bool = False
+        self._init_lock: asyncio.Lock = asyncio.Lock()
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -79,7 +85,10 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         """Lazily create the pool and schema on first access."""
         if self._initialized:
             return
-        await self.initialize_schema()
+        async with self._init_lock:
+            if self._initialized:
+                return
+            await self.initialize_schema()
 
     async def initialize_schema(self) -> None:
         """Create the asyncpg connection pool and ensure all tables exist.
@@ -95,39 +104,42 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         ``register_vector`` is passed as the pool ``init`` hook so the
         pgvector codec is active on every connection.
         """
-        self._pool = await asyncpg.create_pool(self._dsn, init=register_vector)
+        try:
+            self._pool = await asyncpg.create_pool(self._dsn, init=register_vector)
 
-        await self._pool.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+            await self._pool.execute("CREATE EXTENSION IF NOT EXISTS vector;")
 
-        await self._pool.execute(
-            """
-            CREATE TABLE IF NOT EXISTS memory_state (
-                user_id  TEXT PRIMARY KEY,
-                sections JSONB NOT NULL DEFAULT '{}'::jsonb
-            );
-            """
-        )
+            await self._pool.execute(
+                """
+                CREATE TABLE IF NOT EXISTS memory_state (
+                    user_id  TEXT PRIMARY KEY,
+                    sections JSONB NOT NULL DEFAULT '{}'::jsonb
+                );
+                """
+            )
 
-        await self._pool.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS memory_archive (
-                memory_id        TEXT        PRIMARY KEY,
-                user_id          TEXT        NOT NULL,
-                session_id       TEXT        NOT NULL,
-                fact_text        TEXT        NOT NULL,
-                importance_score FLOAT       NOT NULL,
-                timestamp        TIMESTAMPTZ NOT NULL,
-                embedding        vector({self._vector_size})
-            );
-            """
-        )
+            await self._pool.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS memory_archive (
+                    memory_id        TEXT        PRIMARY KEY,
+                    user_id          TEXT        NOT NULL,
+                    session_id       TEXT        NOT NULL,
+                    fact_text        TEXT        NOT NULL,
+                    importance_score FLOAT       NOT NULL,
+                    timestamp        TIMESTAMPTZ NOT NULL,
+                    embedding        vector({self._vector_size})
+                );
+                """
+            )
 
-        await self._pool.execute(
-            """
-            CREATE INDEX IF NOT EXISTS memory_archive_embedding_idx
-            ON memory_archive USING hnsw (embedding vector_cosine_ops);
-            """
-        )
+            await self._pool.execute(
+                """
+                CREATE INDEX IF NOT EXISTS memory_archive_embedding_idx
+                ON memory_archive USING hnsw (embedding vector_cosine_ops);
+                """
+            )
+        except asyncpg.PostgresError as e:
+            raise MemoryStorageError("Failed to initialize PostgreSQL schema") from e
 
         self._initialized = True
         logger.info(
@@ -324,6 +336,8 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         batch_vectors: list[list[float]] = []
 
         for fact in facts:
+            if fact.user_id != user_id:
+                raise ValueError(f"Fact user_id {fact.user_id!r} does not match ingest user_id {user_id!r}")
             vec = self._embed_fn(fact.fact_text)
 
             # Level 1: in-batch deduplication (guards within-call duplicates).

@@ -188,7 +188,7 @@ class TestSearchQuery:
         assert q.sparse_weight == 0.5
 
     def test_weights_not_summing_to_one_raises(self) -> None:
-        with pytest.raises(ValidationError, match="sum to 1.0"):
+        with pytest.raises(ValidationError, match=r"sum to 1\.0"):
             SearchQuery(query="test", dense_weight=0.6, sparse_weight=0.6)
 
     def test_weights_float_epsilon_accepted(self) -> None:

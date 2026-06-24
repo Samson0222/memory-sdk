@@ -57,6 +57,8 @@ class ArchiveEngine:
         store: BaseVectorStore,
         ingest_batch_size: int = _DEFAULT_INGEST_BATCH_SIZE,
     ) -> None:
+        if ingest_batch_size <= 0:
+            raise ValueError("ingest_batch_size must be positive")
         self._store = store
         self._ingest_batch_size = ingest_batch_size
 
@@ -138,10 +140,15 @@ class ArchiveEngine:
         Raises:
             MemoryStorageError: If the storage backend raises any exception.
         """
-        logger.info(
+        logger.debug(
             "hybrid_search: user=%s query='%.80s' top_k=%d offset=%d",
             query.user_id,
             query.query,
+            query.top_k,
+            query.offset,
+        )
+        logger.info(
+            "hybrid_search: request started user=<redacted> top_k=%d offset=%d",
             query.top_k,
             query.offset,
         )

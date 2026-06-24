@@ -121,3 +121,12 @@ class SearchQuery(BaseModel):
                 f"({self.sparse_weight}) must sum to 1.0"
             )
         return self
+
+    @model_validator(mode="after")
+    def verify_dates_tz(self) -> SearchQuery:
+        """Enforce that before and after are timezone-aware UTC datetimes."""
+        if self.before is not None and self.before.tzinfo is None:
+            raise ValueError("before must be a timezone-aware datetime")
+        if self.after is not None and self.after.tzinfo is None:
+            raise ValueError("after must be a timezone-aware datetime")
+        return self

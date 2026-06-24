@@ -320,12 +320,13 @@ async def test_search_returns_results_from_archive(
 
 
 @pytest.mark.asyncio
-async def test_search_with_date_filter_before(
+async def test_search_with_before(
     local_client: MemoryClient, mock_archive: AsyncMock
 ) -> None:
-    """date_filter='before:YYYY-MM-DD' populates the SearchQuery.before field."""
+    """passing before kwargs populates the SearchQuery.before field."""
+    from datetime import datetime, timezone
     await local_client.search(
-        user_id="user1", query="test", date_filter="before:2024-06-01"
+        user_id="user1", query="test", before=datetime(2024, 6, 1, tzinfo=timezone.utc)
     )
     query_obj = mock_archive.hybrid_search.call_args[0][0]
     assert query_obj.before is not None
@@ -334,12 +335,13 @@ async def test_search_with_date_filter_before(
 
 
 @pytest.mark.asyncio
-async def test_search_with_date_filter_after(
+async def test_search_with_after(
     local_client: MemoryClient, mock_archive: AsyncMock
 ) -> None:
-    """date_filter='after:YYYY-MM-DD' populates the SearchQuery.after field."""
+    """passing after kwarg populates the SearchQuery.after field."""
+    from datetime import datetime, timezone
     await local_client.search(
-        user_id="user1", query="test", date_filter="after:2024-01-15"
+        user_id="user1", query="test", after=datetime(2024, 1, 15, tzinfo=timezone.utc)
     )
     query_obj = mock_archive.hybrid_search.call_args[0][0]
     assert query_obj.after is not None
@@ -458,26 +460,4 @@ def test_client_reads_local_run_mode_from_settings() -> None:
     assert client._run_mode == "local"
 
 
-# ── _parse_date_filter() error handling ──────────────────────────────────────
 
-
-@pytest.mark.asyncio
-async def test_search_rejects_malformed_date_string(
-    local_client: MemoryClient,
-) -> None:
-    """search() raises ValueError when the date portion of date_filter is not ISO-8601."""
-    with pytest.raises(ValueError, match="Invalid date_filter"):
-        await local_client.search(
-            user_id="user1", query="test", date_filter="before:not-a-date"
-        )
-
-
-@pytest.mark.asyncio
-async def test_search_rejects_date_filter_with_unknown_prefix(
-    local_client: MemoryClient,
-) -> None:
-    """search() raises ValueError when date_filter has an unrecognised prefix."""
-    with pytest.raises(ValueError, match="Invalid date_filter"):
-        await local_client.search(
-            user_id="user1", query="test", date_filter="since:2024-01-01"
-        )

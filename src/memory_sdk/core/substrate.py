@@ -74,12 +74,13 @@ class SubstrateEngine:
             raise MemoryStorageError(
                 f"Failed to get sections for user {user_id!r}"
             ) from e
-        logger.info(
+        logger.debug(
             "get_sections user=%s requested=%s returned=%d",
             user_id,
             section_names,
             len(sections),
         )
+        logger.info("get_sections request completed returned=%d", len(sections))
         return sections
 
     async def update_section(
@@ -118,12 +119,13 @@ class SubstrateEngine:
             raise MemoryStorageError(
                 f"Failed to update section {section_name!r} for user {user_id!r}"
             ) from e
-        logger.info(
+        logger.debug(
             "update_section user=%s section=%r chars=%d",
             user_id,
             section_name,
             len(content),
         )
+        logger.info("update_section request completed chars=%d", len(content))
 
     async def append_to_section(
         self,
@@ -158,9 +160,10 @@ class SubstrateEngine:
             raise MemoryStorageError(
                 f"Failed to append to section {section_name!r} for user {user_id!r}"
             ) from e
-        logger.info(
+        logger.debug(
             "append_to_section user=%s section=%r chars=%d",
             user_id,
             section_name,
             len(content),
         )
+        logger.info("append_to_section request completed chars=%d", len(content))

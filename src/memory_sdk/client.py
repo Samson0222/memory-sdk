@@ -25,7 +25,7 @@ import hashlib
 import logging
 import math
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Optional
 
 from memory_sdk.config import MemoryConfig, get_settings
@@ -84,42 +84,6 @@ def _build_embed_fn(dimension: int = 1536) -> Callable[[str], list[float]]:
     return embed
 
 
-# ── Date-filter parsing ───────────────────────────────────────────────────────
-
-
-def _parse_date_filter(
-    date_filter: str,
-) -> tuple[Optional[datetime], Optional[datetime]]:
-    """Parse a 'before:YYYY-MM-DD' or 'after:YYYY-MM-DD' string into datetime fields.
-
-    Returns:
-        Tuple of (before, after), each either a timezone-aware UTC datetime or None.
-
-    Raises:
-        ValueError: If the prefix is recognised but the date portion is not a valid
-            ISO-8601 date, or if neither prefix matches.
-    """
-    before: Optional[datetime] = None
-    after: Optional[datetime] = None
-    try:
-        if date_filter.startswith("before:"):
-            date_str = date_filter[len("before:") :]
-            before = datetime.fromisoformat(date_str).replace(tzinfo=timezone.utc)
-        elif date_filter.startswith("after:"):
-            date_str = date_filter[len("after:") :]
-            after = datetime.fromisoformat(date_str).replace(tzinfo=timezone.utc)
-        else:
-            raise ValueError(
-                f"Unrecognised date_filter prefix in '{date_filter}'. "
-                "Expected 'before:YYYY-MM-DD' or 'after:YYYY-MM-DD'."
-            )
-    except ValueError as exc:
-        raise ValueError(
-            f"Invalid date_filter '{date_filter}'. "
-            "Expected format: 'before:YYYY-MM-DD' or 'after:YYYY-MM-DD'."
-        ) from exc
-    return before, after
-
 
 # ── MemoryClient ──────────────────────────────────────────────────────────────
 
@@ -159,6 +123,9 @@ class MemoryClient:
 
         effective_llm_fn = llm_fn or _default_llm_fn
 
+        if (_archive is not None) != (_substrate is not None):
+            raise ValueError("Must provide both _archive and _substrate, or neither.")
+
         if _archive is not None and _substrate is not None:
             self._archive = _archive
             self._substrate = _substrate
@@ -167,7 +134,7 @@ class MemoryClient:
                 archive=self._archive,
                 llm_fn=effective_llm_fn,
             )
-        elif cfg.STATE_DB_TYPE == "postgresql" or cfg.VECTOR_DB_TYPE == "pgvector":
+        elif cfg.STATE_DB_TYPE == "postgresql" and cfg.VECTOR_DB_TYPE == "pgvector":
             # PostgresStore implements both BaseVectorStore and BaseStateStore;
             # a single instance is shared between both engines.
             from memory_sdk.storage.postgres_store import PostgresStore
@@ -185,7 +152,7 @@ class MemoryClient:
                 archive=self._archive,
                 llm_fn=effective_llm_fn,
             )
-        else:
+        elif cfg.STATE_DB_TYPE == "local_json" and cfg.VECTOR_DB_TYPE == "qdrant":
             state_store = LocalJsonStore(directory=cfg.LOCAL_JSON_DIR)
             vector_store = QdrantStore(
                 embed_fn=_build_embed_fn(cfg.EMBEDDING_DIMENSION),
@@ -200,6 +167,8 @@ class MemoryClient:
                 archive=self._archive,
                 llm_fn=effective_llm_fn,
             )
+        else:
+            raise ValueError(f"Unsupported storage backend combination: state={cfg.STATE_DB_TYPE}, vector={cfg.VECTOR_DB_TYPE}")
 
         logger.info("MemoryClient ready run_mode=%s", self._run_mode)
 
@@ -234,7 +203,8 @@ class MemoryClient:
                 empty or whitespace.
         """
         self._validate_user_id(payload.user_id)
-        logger.info("ingest: user=%s session=%s", payload.user_id, payload.session_id)
+        logger.debug("ingest: user=%s session=%s", payload.user_id, payload.session_id)
+        logger.info("ingest: request started for redacted user")
         return await self._worker.consolidate(payload)
 
     async def search(
@@ -242,7 +212,8 @@ class MemoryClient:
         user_id: str,
         query: str,
         top_k: int = 10,
-        date_filter: Optional[str] = None,
+        before: Optional[datetime] = None,
+        after: Optional[datetime] = None,
         offset: int = 0,
     ) -> list[ExtractedFact]:
         """Search the Deep Archive for memories relevant to ``query``.
@@ -253,11 +224,8 @@ class MemoryClient:
             user_id: Owning user whose archive to search.
             query: Natural-language search string.
             top_k: Maximum number of results to return (default ``10``).
-            date_filter: Optional date filter.  Format:
-
-                - ``'before:YYYY-MM-DD'`` — restrict to facts before that date.
-                - ``'after:YYYY-MM-DD'``  — restrict to facts after that date.
-
+            before: Return only facts extracted before this UTC datetime.
+            after: Return only facts extracted after this UTC datetime.
             offset: Pagination offset — skip this many ranked results.
 
         Returns:
@@ -268,12 +236,8 @@ class MemoryClient:
                 whitespace.
         """
         self._validate_user_id(user_id)
-        logger.info("search: user=%s query='%.80s'", user_id, query)
-
-        before: Optional[datetime] = None
-        after: Optional[datetime] = None
-        if date_filter:
-            before, after = _parse_date_filter(date_filter)
+        logger.debug("search: user=%s query='%.80s'", user_id, query)
+        logger.info("search: request started for redacted user and query")
 
         search_query = SearchQuery(
             query=query,
@@ -305,7 +269,8 @@ class MemoryClient:
                 whitespace.
         """
         self._validate_user_id(user_id)
-        logger.info("get_state: user=%s sections=%s", user_id, section_names)
+        logger.debug("get_state: user=%s sections=%s", user_id, section_names)
+        logger.info("get_state: request started for redacted user")
         return await self._substrate.get_sections(user_id, section_names)
 
     async def aclose(self) -> None:
@@ -338,5 +303,6 @@ class MemoryClient:
                 whitespace.
         """
         self._validate_user_id(user_id)
-        logger.info("delete_memory: user=%s memory_id=%s", user_id, memory_id)
+        logger.debug("delete_memory: user=%s memory_id=%s", user_id, memory_id)
+        logger.info("delete_memory: request started for redacted user")
         return await self._archive.delete(user_id, memory_id)

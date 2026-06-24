@@ -106,13 +106,17 @@ async def search_personal_history(
     before_date: str | None = arguments.get("before_date")
     after_date: str | None = arguments.get("after_date")
 
-    date_filter: str | None = None
-    if before_date:
-        date_filter = f"before:{before_date}"
-    elif after_date:
-        date_filter = f"after:{after_date}"
+    from datetime import datetime, timezone
 
-    return await client.search(user_id=user_id, query=query, date_filter=date_filter)
+    before: datetime | None = None
+    after: datetime | None = None
+
+    if before_date:
+        before = datetime.fromisoformat(before_date).replace(tzinfo=timezone.utc)
+    if after_date:
+        after = datetime.fromisoformat(after_date).replace(tzinfo=timezone.utc)
+
+    return await client.search(user_id=user_id, query=query, before=before, after=after)
 
 
 async def delete_memory(

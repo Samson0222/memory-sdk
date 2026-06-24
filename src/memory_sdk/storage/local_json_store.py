@@ -17,6 +17,7 @@ distinct users never contend on the same file.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -55,7 +56,8 @@ class LocalJsonStore(BaseStateStore):
         return self._locks.setdefault(user_id, asyncio.Lock())
 
     def _get_file_path(self, user_id: str) -> Path:
-        return self._directory / f"{user_id}.json"
+        safe_id = hashlib.sha256(user_id.encode("utf-8")).hexdigest()
+        return self._directory / f"{safe_id}.json"
 
     async def _load(self, user_id: str) -> dict[str, str]:
         path = self._get_file_path(user_id)

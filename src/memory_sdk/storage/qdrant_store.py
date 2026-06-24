@@ -15,8 +15,10 @@ block the ASGI event loop.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
+from datetime import datetime
 from typing import Callable, Optional
 
 from qdrant_client import AsyncQdrantClient
@@ -89,8 +91,12 @@ class QdrantStore(BaseVectorStore):
         self._dedup_threshold = dedup_threshold
         self._client = AsyncQdrantClient(location=location)
         self._initialized = False
-        # memory_id → ExtractedFact: drives BM25 corpus and fast lookup.
-        self._facts: dict[str, ExtractedFact] = {}
+        self._user_locks: dict[str, asyncio.Lock] = {}
+
+    def _get_user_lock(self, user_id: str) -> asyncio.Lock:
+        if user_id not in self._user_locks:
+            self._user_locks[user_id] = asyncio.Lock()
+        return self._user_locks[user_id]
 
     # ── Private helpers ───────────────────────────────────────────────────────
 
@@ -142,22 +148,25 @@ class QdrantStore(BaseVectorStore):
         inserted: list[str] = []
         batch_vectors: list[list[float]] = []  # vectors accepted so far in this call
 
-        for fact in facts:
-            vec = self._embed_fn(fact.fact_text)
+        async with self._get_user_lock(user_id):
+            for fact in facts:
+                if fact.user_id != user_id:
+                    raise ValueError(f"Fact user_id {fact.user_id!r} does not match ingest user_id {user_id!r}")
+                
+                vec = self._embed_fn(fact.fact_text)
 
-            # Level 1: in-batch dedup (catches duplicates before Qdrant indexes them).
-            if any(
-                _cosine_sim(vec, bv) >= self._dedup_threshold for bv in batch_vectors
-            ):
-                logger.info(
-                    "ingest: in-batch dedup skip user=%s text='%.60s'",
-                    user_id,
-                    fact.fact_text,
-                )
-                continue
+                # Level 1: in-batch dedup (catches duplicates before Qdrant indexes them).
+                if any(
+                    _cosine_sim(vec, bv) >= self._dedup_threshold for bv in batch_vectors
+                ):
+                    logger.info(
+                        "ingest: in-batch dedup skip user=%s text='%.60s'",
+                        user_id,
+                        fact.fact_text,
+                    )
+                    continue
 
-            # Level 2: persistent dedup via Qdrant similarity search.
-            if self._facts:
+                # Level 2: persistent dedup via Qdrant similarity search.
                 hits = await self._client.query_points(
                     collection_name=self._collection_name,
                     query=vec,
@@ -174,22 +183,21 @@ class QdrantStore(BaseVectorStore):
                     )
                     continue
 
-            payload: dict[str, object] = {
-                "memory_id": fact.memory_id,
-                "user_id": fact.user_id,
-                "session_id": fact.session_id,
-                "fact_text": fact.fact_text,
-                "importance_score": fact.importance_score,
-                "timestamp": fact.timestamp.isoformat(),
-            }
-            await self._client.upsert(
-                collection_name=self._collection_name,
-                points=[PointStruct(id=fact.memory_id, vector=vec, payload=payload)],
-            )
-            self._facts[fact.memory_id] = fact
-            inserted.append(fact.memory_id)
-            batch_vectors.append(vec)
-            logger.info("ingest: stored memory_id=%s user=%s", fact.memory_id, user_id)
+                payload: dict[str, object] = {
+                    "memory_id": fact.memory_id,
+                    "user_id": fact.user_id,
+                    "session_id": fact.session_id,
+                    "fact_text": fact.fact_text,
+                    "importance_score": fact.importance_score,
+                    "timestamp": fact.timestamp.isoformat(),
+                }
+                await self._client.upsert(
+                    collection_name=self._collection_name,
+                    points=[PointStruct(id=fact.memory_id, vector=vec, payload=payload)],
+                )
+                inserted.append(fact.memory_id)
+                batch_vectors.append(vec)
+                logger.info("ingest: stored memory_id=%s user=%s", fact.memory_id, user_id)
 
         return inserted
 
@@ -217,49 +225,53 @@ class QdrantStore(BaseVectorStore):
         """
         await self._ensure_collection()
 
-        if not self._facts:
-            return []
-
         dense_vec = self._embed_fn(query.query)
 
+        # Query all points for the user up to a generous limit to enable BM25 scoring over the corpus
         dense_results = await self._client.query_points(
             collection_name=self._collection_name,
             query=dense_vec,
-            limit=len(self._facts),
+            limit=10000,
             query_filter=self._build_user_filter(query.user_id),
-            with_payload=False,
+            with_payload=True,
         )
 
         if not dense_results.points:
             return []
 
-        # Keep only points mirrored in the local facts index.
-        point_ids = [str(p.id) for p in dense_results.points]
-        valid_ids = [mid for mid in point_ids if mid in self._facts]
+        # Parse payloads into ExtractedFact objects
+        facts_list: list[ExtractedFact] = []
+        for p in dense_results.points:
+            payload = p.payload or {}
+            facts_list.append(
+                ExtractedFact(
+                    memory_id=str(p.id),
+                    user_id=str(payload.get("user_id", "")),
+                    session_id=str(payload.get("session_id", "")),
+                    fact_text=str(payload.get("fact_text", "")),
+                    importance_score=float(payload.get("importance_score", 0.0)),
+                    timestamp=datetime.fromisoformat(str(payload.get("timestamp"))),
+                )
+            )
 
-        if not valid_ids:
-            return []
-
-        # BM25 over the relevant corpus (order matches valid_ids).
-        corpus_texts = [self._facts[mid].fact_text for mid in valid_ids]
+        # BM25 over the relevant corpus
+        corpus_texts = [f.fact_text for f in facts_list]
         tokenized = [t.lower().split() for t in corpus_texts]
         bm25 = BM25Okapi(tokenized)
         raw_scores = bm25.get_scores(query.query.lower().split())
-        max_bm25 = float(raw_scores.max())
+        max_bm25 = float(raw_scores.max()) if len(raw_scores) > 0 else 0.0
         normalizer = max_bm25 if max_bm25 > 0.0 else 1.0
 
         dense_score_map = {str(p.id): float(p.score) for p in dense_results.points}
 
         scored: list[tuple[float, ExtractedFact]] = []
-        for i, mid in enumerate(valid_ids):
-            fact = self._facts[mid]
-
-            if query.after is not None and fact.timestamp < query.after:
+        for i, fact in enumerate(facts_list):
+            if query.after is not None and fact.timestamp <= query.after:
                 continue
-            if query.before is not None and fact.timestamp > query.before:
+            if query.before is not None and fact.timestamp >= query.before:
                 continue
 
-            dense_s = dense_score_map.get(mid, 0.0)
+            dense_s = dense_score_map.get(fact.memory_id, 0.0)
             sparse_s = float(raw_scores[i]) / normalizer
             combined = query.dense_weight * dense_s + query.sparse_weight * sparse_s
             scored.append((combined, fact))
@@ -279,15 +291,20 @@ class QdrantStore(BaseVectorStore):
         """
         await self._ensure_collection()
 
-        if memory_id not in self._facts:
+        res = await self._client.retrieve(
+            collection_name=self._collection_name,
+            ids=[memory_id],
+            with_payload=True,
+        )
+        if not res:
             return False
 
-        fact = self._facts[memory_id]
-        if fact.user_id != user_id:
+        payload = res[0].payload or {}
+        if payload.get("user_id") != user_id:
             logger.warning(
                 "delete: user mismatch memory_id=%s owner=%s caller=%s",
                 memory_id,
-                fact.user_id,
+                payload.get("user_id"),
                 user_id,
             )
             return False
@@ -296,6 +313,5 @@ class QdrantStore(BaseVectorStore):
             collection_name=self._collection_name,
             points_selector=PointIdsList(points=[memory_id]),
         )
-        del self._facts[memory_id]
         logger.info("delete: removed memory_id=%s user=%s", memory_id, user_id)
         return True

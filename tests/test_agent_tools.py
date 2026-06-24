@@ -211,7 +211,7 @@ async def test_search_passes_before_date(mock_client: AsyncMock) -> None:
         mock_client, "user1", {"query": "test", "before_date": "2024-06-01"}
     )
     call = mock_client.search.call_args
-    assert "before:2024-06-01" in str(call)
+    assert call.kwargs["before"].strftime("%Y-%m-%d") == "2024-06-01"
 
 
 @pytest.mark.asyncio
@@ -221,7 +221,7 @@ async def test_search_passes_after_date(mock_client: AsyncMock) -> None:
         mock_client, "user1", {"query": "test", "after_date": "2024-01-01"}
     )
     call = mock_client.search.call_args
-    assert "after:2024-01-01" in str(call)
+    assert call.kwargs["after"].strftime("%Y-%m-%d") == "2024-01-01"
 
 
 @pytest.mark.asyncio

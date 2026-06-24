@@ -96,9 +96,9 @@ CRITICAL RULES — YOU MUST FOLLOW THESE WITHOUT EXCEPTION:
 5. Extract precise, atomic facts.  Each fact must capture one distinct,
    self-contained piece of information and be understandable without context.
 6. Assign an importance_score (0.0–1.0) reflecting technical significance:
-     0.85–1.0 : Critical decisions, architecture changes, unresolved errors
-     0.50–0.85: Implementation details, configuration changes, API decisions
-     0.00–0.50: Routine exchanges, minor clarifications
+     0.85-1.0 : Critical decisions, architecture changes, unresolved errors
+     0.50-0.85: Implementation details, configuration changes, API decisions
+     0.00-0.50: Routine exchanges, minor clarifications
 
 Output a JSON object with exactly this structure.
 Do NOT wrap the JSON in Markdown fences (no ```json ... ```).
@@ -107,7 +107,7 @@ Output raw JSON only — no preamble, no commentary:
   "facts": [
     {
       "fact_text": "<exact, detailed fact with preserved technical phrasing>",
-      "importance_score": <float 0.0–1.0>
+      "importance_score": <float 0.0-1.0>
     }
   ]
 }
@@ -193,11 +193,12 @@ class ConsolidationWorker:
         Returns:
             List of ``ExtractedFact`` objects ingested into the archive.
         """
-        logger.info(
+        logger.debug(
             "consolidate: start user=%s session=%s",
             payload.user_id,
             payload.session_id,
         )
+        logger.info("consolidate: request started for redacted user")
         return await self._run_pipeline(payload)
 
     async def consolidate_hot(
@@ -218,20 +219,22 @@ class ConsolidationWorker:
             ``None`` if the score did not exceed the threshold.
         """
         if not self._is_hot(importance_score):
-            logger.info(
+            logger.debug(
                 "consolidate_hot: skipped score=%.3f threshold=%.3f user=%s",
                 importance_score,
                 self.HOT_CONSOLIDATION_THRESHOLD,
                 payload.user_id,
             )
+            logger.info("consolidate_hot: skipped score=%.3f threshold=%.3f", importance_score, self.HOT_CONSOLIDATION_THRESHOLD)
             return None
 
-        logger.info(
+        logger.debug(
             "consolidate_hot: TRIGGERED score=%.3f user=%s session=%s",
             importance_score,
             payload.user_id,
             payload.session_id,
         )
+        logger.info("consolidate_hot: TRIGGERED score=%.3f", importance_score)
         return await self._run_pipeline(payload)
 
     # ── Internal pipeline ──────────────────────────────────────────────────────
@@ -247,17 +250,20 @@ class ConsolidationWorker:
 
         # ── Step 1: Coreference Resolution ────────────────────────────────────
         resolved = await self._resolve_coreferences(transcript)
-        logger.info("_run_pipeline: coreference done user=%s", payload.user_id)
+        logger.debug("_run_pipeline: coreference done user=%s", payload.user_id)
+        logger.info("_run_pipeline: coreference done")
 
         # ── Step 2: Conflict Detection (Read-Before-Write) ────────────────────
         await self._detect_and_resolve_conflicts(payload.user_id, resolved)
-        logger.info("_run_pipeline: conflict detection done user=%s", payload.user_id)
+        logger.debug("_run_pipeline: conflict detection done user=%s", payload.user_id)
+        logger.info("_run_pipeline: conflict detection done")
 
         # ── Step 3: Extraction → Archive Ingest ───────────────────────────────
         facts = await self._extract_facts(payload.user_id, payload.session_id, resolved)
-        logger.info(
+        logger.debug(
             "_run_pipeline: extracted %d facts user=%s", len(facts), payload.user_id
         )
+        logger.info("_run_pipeline: extracted %d facts", len(facts))
 
         if facts:
             await self._archive.ingest(payload.user_id, facts)
@@ -283,11 +289,11 @@ class ConsolidationWorker:
 
         if not sections:
             logger.info(
-                "_detect_and_resolve_conflicts: substrate empty, skipping user=%s",
-                user_id,
+                "_detect_and_resolve_conflicts: substrate empty, skipping"
             )
             return
 
+        known_sections = {s.section_name for s in sections}
         sections_text = _format_sections(sections)
         user_content = (
             f"Current substrate state:\n{sections_text}\n\n"
@@ -297,12 +303,15 @@ class ConsolidationWorker:
 
         try:
             data: dict[str, Any] = json.loads(_strip_markdown_json(raw))
-            conflicts: list[dict[str, Any]] = data.get("conflicts", [])
-        except (json.JSONDecodeError, ValueError):
+            if not isinstance(data, dict):
+                raise ValueError("Payload is not a dictionary")
+            conflicts_raw = data.get("conflicts", [])
+            if not isinstance(conflicts_raw, list):
+                raise ValueError("'conflicts' is not a list")
+            conflicts: list[dict[str, Any]] = [c for c in conflicts_raw if isinstance(c, dict)]
+        except (json.JSONDecodeError, ValueError) as e:
             logger.error(
-                "_detect_and_resolve_conflicts: LLM returned invalid JSON, "
-                "skipping conflict resolution user=%s",
-                user_id,
+                "_detect_and_resolve_conflicts: LLM returned invalid JSON (%s), skipping", e
             )
             return
 
@@ -311,7 +320,10 @@ class ConsolidationWorker:
             new_content: str = str(conflict.get("new_content", "")).strip()
             if not section_name or not new_content:
                 continue
-            logger.info(
+            if section_name not in known_sections:
+                logger.warning("_detect_and_resolve_conflicts: LLM returned unknown section=%r", section_name)
+                continue
+            logger.debug(
                 "_detect_and_resolve_conflicts: conflict resolved section=%r user=%s",
                 section_name,
                 user_id,
@@ -334,17 +346,28 @@ class ConsolidationWorker:
 
         try:
             data: dict[str, Any] = json.loads(_strip_markdown_json(raw))
-            raw_facts: list[dict[str, Any]] = data.get("facts", [])
-        except (json.JSONDecodeError, ValueError):
-            logger.error("_extract_facts: LLM returned invalid JSON user=%s", user_id)
+            if not isinstance(data, dict):
+                raise ValueError("Payload is not a dictionary")
+            raw_facts_list = data.get("facts", [])
+            if not isinstance(raw_facts_list, list):
+                raise ValueError("'facts' is not a list")
+            raw_facts: list[dict[str, Any]] = [f for f in raw_facts_list if isinstance(f, dict)]
+        except (json.JSONDecodeError, ValueError) as e:
+            logger.error("_extract_facts: LLM returned invalid JSON (%s)", e)
             return []
 
         facts: list[ExtractedFact] = []
         for item in raw_facts:
-            fact_text: str = str(item.get("fact_text", "")).strip()
+            raw_fact_text = item.get("fact_text")
+            if raw_fact_text is None:
+                continue
+            fact_text: str = str(raw_fact_text).strip()
             if not fact_text:
                 continue
-            importance_score: float = float(item.get("importance_score", 0.5))
+            try:
+                importance_score: float = float(item.get("importance_score", 0.5))
+            except (TypeError, ValueError):
+                importance_score = 0.5
             facts.append(
                 ExtractedFact(
                     user_id=user_id,

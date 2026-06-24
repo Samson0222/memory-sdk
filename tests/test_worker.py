@@ -672,7 +672,7 @@ async def test_archive_failure_does_not_corrupt_substrate(
         substrate=mock_substrate, archive=mock_archive, llm_fn=llm
     )
 
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match="Archive unavailable"):
         await worker.consolidate(_make_payload())
 
     # Substrate write MUST have committed before the archive call raised
