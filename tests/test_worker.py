@@ -102,8 +102,10 @@ def mock_substrate() -> AsyncMock:
 @pytest.fixture
 def mock_archive() -> AsyncMock:
     archive = AsyncMock()
+
     async def mock_ingest(user_id, facts):
         return [f.memory_id for f in facts]
+
     archive.ingest.side_effect = mock_ingest
     return archive
 
@@ -874,12 +876,19 @@ async def test_consolidate_handles_non_finite_importance_score(
 ) -> None:
     """ConsolidationWorker falls back to 0.5 when importance_score is NaN or Infinity."""
     for non_finite in ["NaN", "Infinity", "-Infinity"]:
-        raw_facts = [{"fact_text": f"Fact with score {non_finite}", "importance_score": float(non_finite)}]
+        raw_facts = [
+            {
+                "fact_text": f"Fact with score {non_finite}",
+                "importance_score": float(non_finite),
+            }
+        ]
+
         # Mock archive to return the memory ID of whatever fact was passed in
         async def mock_ingest(user_id: str, facts: list[ExtractedFact]) -> list[str]:
             return [f.memory_id for f in facts]
+
         mock_archive.ingest.side_effect = mock_ingest
-        
+
         llm = AsyncMock(side_effect=[_coref_resp(), _extract_resp(raw_facts)])
         worker = ConsolidationWorker(
             substrate=mock_substrate, archive=mock_archive, llm_fn=llm

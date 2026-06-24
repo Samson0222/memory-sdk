@@ -50,7 +50,6 @@ def _hash_str(val: Optional[str]) -> str:
     return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
 
 
-
 # ── Default LLM function ──────────────────────────────────────────────────────
 
 
@@ -89,7 +88,6 @@ def _build_embed_fn(dimension: int = 1536) -> Callable[[str], list[float]]:
         return [x / norm for x in vec] if norm > 0.0 else vec
 
     return embed
-
 
 
 # ── MemoryClient ──────────────────────────────────────────────────────────────
@@ -166,6 +164,7 @@ class MemoryClient:
                 vector_size=cfg.EMBEDDING_DIMENSION,
                 collection_name=cfg.QDRANT_COLLECTION,
                 dedup_threshold=cfg.DEDUP_SIMILARITY_THRESHOLD,
+                location=cfg.QDRANT_URL,
             )
             self._substrate = SubstrateEngine(state_store)
             self._archive = ArchiveEngine(vector_store)
@@ -175,18 +174,23 @@ class MemoryClient:
                 llm_fn=effective_llm_fn,
             )
         else:
-            raise ValueError(f"Unsupported storage backend combination: state={cfg.STATE_DB_TYPE}, vector={cfg.VECTOR_DB_TYPE}")
+            raise ValueError(
+                f"Unsupported storage backend combination: state={cfg.STATE_DB_TYPE}, vector={cfg.VECTOR_DB_TYPE}"
+            )
 
         logger.info("MemoryClient ready run_mode=%s", self._run_mode)
 
-    # ── Internal validation ───────────────────────────────────────────────────
-
     def _validate_user_id(self, user_id: str) -> None:
-        """Raise ValueError in server mode when user_id is empty or whitespace."""
-        if self._run_mode == "server" and (not user_id or not user_id.strip()):
-            raise ValueError(
-                "user_id cannot be empty or whitespace in RUN_MODE='server'"
-            )
+        """Raise ValueError when user_id is empty or whitespace."""
+        if not user_id or not user_id.strip():
+            raise ValueError("user_id cannot be empty or whitespace")
+
+    def _get_effective_user_id(self, user_id: str) -> str:
+        """Return the user_id to use, normalising to a local sentinel in local mode."""
+        if self._run_mode == "local" and (not user_id or not user_id.strip()):
+            return "default_local_user"
+        self._validate_user_id(user_id)
+        return user_id
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -209,8 +213,12 @@ class MemoryClient:
             ValueError: If ``RUN_MODE='server'`` and ``payload.user_id`` is
                 empty or whitespace.
         """
-        self._validate_user_id(payload.user_id)
-        logger.debug("ingest: user=%s session=%s", _hash_str(payload.user_id), _hash_str(payload.session_id))
+        payload.user_id = self._get_effective_user_id(payload.user_id)
+        logger.debug(
+            "ingest: user=%s session=%s",
+            _hash_str(payload.user_id),
+            _hash_str(payload.session_id),
+        )
         logger.info("ingest: request started for redacted user")
         return await self._worker.consolidate(payload)
 
@@ -242,8 +250,16 @@ class MemoryClient:
             ValueError: If ``RUN_MODE='server'`` and ``user_id`` is empty or
                 whitespace.
         """
-        self._validate_user_id(user_id)
-        logger.debug("search: user=%s query=%s", _hash_str(user_id), _hash_str(query))
+        user_id = self._get_effective_user_id(user_id)
+        logger.debug(
+            "search: user=%s query=%s before=%s after=%s top_k=%d offset=%d",
+            _hash_str(user_id),
+            _hash_str(query),
+            before.isoformat() if before else None,
+            after.isoformat() if after else None,
+            top_k,
+            offset,
+        )
         logger.info("search: request started for redacted user and query")
 
         search_query = SearchQuery(
@@ -275,8 +291,10 @@ class MemoryClient:
             ValueError: If ``RUN_MODE='server'`` and ``user_id`` is empty or
                 whitespace.
         """
-        self._validate_user_id(user_id)
-        logger.debug("get_state: user=%s sections=%s", _hash_str(user_id), section_names)
+        user_id = self._get_effective_user_id(user_id)
+        logger.debug(
+            "get_state: user=%s sections=%s", _hash_str(user_id), section_names
+        )
         logger.info("get_state: request started for redacted user")
         return await self._substrate.get_sections(user_id, section_names)
 
@@ -309,7 +327,11 @@ class MemoryClient:
             ValueError: If ``RUN_MODE='server'`` and ``user_id`` is empty or
                 whitespace.
         """
-        self._validate_user_id(user_id)
-        logger.debug("delete_memory: user=%s memory_id=%s", _hash_str(user_id), _hash_str(memory_id))
+        user_id = self._get_effective_user_id(user_id)
+        logger.debug(
+            "delete_memory: user=%s memory_id=%s",
+            _hash_str(user_id),
+            _hash_str(memory_id),
+        )
         logger.info("delete_memory: request started for redacted user")
         return await self._archive.delete(user_id, memory_id)

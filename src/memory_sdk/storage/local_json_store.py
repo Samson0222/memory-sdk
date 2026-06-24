@@ -31,6 +31,14 @@ from memory_sdk.storage.base import BaseStateStore
 logger = logging.getLogger(__name__)
 
 
+def _hash_str(val: str | None) -> str:
+    if not val:
+        return ""
+    import hashlib
+
+    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
+
+
 class LocalJsonStore(BaseStateStore):
     """File-backed implementation of BaseStateStore for local and test use.
 
@@ -74,9 +82,19 @@ class LocalJsonStore(BaseStateStore):
             await fh.write(json.dumps(data, indent=2))
             await fh.flush()
             import os
+
             os.fsync(fh._file.fileno())
         import os
+
         os.replace(str(temp_path), str(target_path))
+        try:
+            dir_fd = os.open(str(self._directory), os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except Exception:
+            pass
 
     # ── BaseStateStore interface ───────────────────────────────────────────────
 
@@ -125,7 +143,11 @@ class LocalJsonStore(BaseStateStore):
             data = await self._load(user_id)
             data[section_name] = content
             await self._save(user_id, data)
-        logger.info("update_section user=%s section=%s", user_id, section_name)
+        logger.info(
+            "update_section user=%s section=%s",
+            _hash_str(user_id),
+            _hash_str(section_name),
+        )
 
     async def append_to_section(
         self,
@@ -150,7 +172,11 @@ class LocalJsonStore(BaseStateStore):
             else:
                 data[section_name] = content
             await self._save(user_id, data)
-        logger.info("append_to_section user=%s section=%s", user_id, section_name)
+        logger.info(
+            "append_to_section user=%s section=%s",
+            _hash_str(user_id),
+            _hash_str(section_name),
+        )
 
     async def delete_section(
         self,
@@ -172,5 +198,9 @@ class LocalJsonStore(BaseStateStore):
                 return False
             del data[section_name]
             await self._save(user_id, data)
-        logger.info("delete_section user=%s section=%s", user_id, section_name)
+        logger.info(
+            "delete_section user=%s section=%s",
+            _hash_str(user_id),
+            _hash_str(section_name),
+        )
         return True

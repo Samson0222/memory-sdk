@@ -555,7 +555,6 @@ async def test_archive_whitespace_user_id_hybrid_search_raises(
         await archive_engine.hybrid_search(q)
 
 
-
 # ── ArchiveEngine — exception chaining ───────────────────────────────────────
 
 

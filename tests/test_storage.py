@@ -336,6 +336,77 @@ async def test_qdrant_search_user_filter_isolates_results(
     assert not any(r.memory_id == fact_u2.memory_id for r in results)
 
 
+@pytest.mark.asyncio
+async def test_qdrant_search_timestamp_filters(qdrant_store: QdrantStore) -> None:
+    """hybrid_search filters points by before and after timestamps in database."""
+    from datetime import datetime, timezone, timedelta
+
+    now = datetime.now(timezone.utc)
+
+    fact_old = ExtractedFact(
+        user_id="user1",
+        session_id="test",
+        fact_text="Old fact preferring dark mode",
+        importance_score=0.8,
+        timestamp=now - timedelta(days=5),
+    )
+
+    fact_mid = ExtractedFact(
+        user_id="user1",
+        session_id="test",
+        fact_text="Medium fact preferring dark mode",
+        importance_score=0.8,
+        timestamp=now - timedelta(days=2),
+    )
+
+    fact_new = ExtractedFact(
+        user_id="user1",
+        session_id="test",
+        fact_text="New fact preferring dark mode",
+        importance_score=0.8,
+        timestamp=now,
+    )
+
+    await qdrant_store.ingest("user1", [fact_old, fact_mid, fact_new])
+
+    # 1. Filter with after (only mid and new should match)
+    q_after = SearchQuery(
+        query="dark mode", user_id="user1", after=now - timedelta(days=3)
+    )
+    res_after = await qdrant_store.hybrid_search(q_after)
+    assert len(res_after) == 2
+    assert {r.memory_id for r in res_after} == {fact_mid.memory_id, fact_new.memory_id}
+
+    # 2. Filter with before (only old and mid should match)
+    q_before = SearchQuery(
+        query="dark mode", user_id="user1", before=now - timedelta(days=1)
+    )
+    res_before = await qdrant_store.hybrid_search(q_before)
+    assert len(res_before) == 2
+    assert {r.memory_id for r in res_before} == {fact_old.memory_id, fact_mid.memory_id}
+
+    # 3. Filter with both (only mid should match)
+    q_both = SearchQuery(
+        query="dark mode",
+        user_id="user1",
+        after=now - timedelta(days=3),
+        before=now - timedelta(days=1),
+    )
+    res_both = await qdrant_store.hybrid_search(q_both)
+    assert len(res_both) == 1
+    assert res_both[0].memory_id == fact_mid.memory_id
+
+
+@pytest.mark.asyncio
+async def test_qdrant_close_closes_client(qdrant_store: QdrantStore) -> None:
+    """close() closes the underlying AsyncQdrantClient."""
+    from unittest.mock import AsyncMock
+
+    qdrant_store._client = AsyncMock()
+    await qdrant_store.close()
+    qdrant_store._client.close.assert_called_once()
+
+
 # ── QdrantStore — delete ──────────────────────────────────────────────────────
 
 
@@ -390,4 +461,3 @@ async def test_qdrant_delete_cross_user_fails(
     q = SearchQuery(query="Fact to remain untouched", user_id="user1")
     results = await qdrant_store.hybrid_search(q)
     assert any(r.memory_id == fact.memory_id for r in results)
-

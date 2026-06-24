@@ -58,6 +58,7 @@ def _make_fact(
 def _make_mock_pool() -> AsyncMock:
     """Return a fresh AsyncMock that mimics asyncpg's pool convenience methods."""
     from unittest.mock import MagicMock, NonCallableMock
+
     pool = AsyncMock()
     pool.execute = AsyncMock(return_value="OK")
     pool.fetch = AsyncMock(return_value=[])
@@ -97,13 +98,21 @@ def _make_mock_pool() -> AsyncMock:
     return pool
 
 
-
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
 
 @pytest.fixture
 def mock_pool() -> AsyncMock:
     return _make_mock_pool()
+
+
+@pytest.fixture(autouse=True)
+def mock_asyncpg_connect() -> AsyncMock:
+    mock_conn = AsyncMock()
+    mock_conn.execute = AsyncMock(return_value="OK")
+    mock_conn.close = AsyncMock()
+    with patch("asyncpg.connect", new=AsyncMock(return_value=mock_conn)):
+        yield mock_conn
 
 
 @pytest.fixture
@@ -143,7 +152,9 @@ async def test_initialize_schema_calls_create_pool_with_correct_dsn() -> None:
     assert call_dsn == "postgresql://user:pass@localhost/db"
 
 
-async def test_initialize_schema_creates_vector_extension() -> None:
+async def test_initialize_schema_creates_vector_extension(
+    mock_asyncpg_connect: AsyncMock,
+) -> None:
     """Schema init executes CREATE EXTENSION IF NOT EXISTS vector."""
     mock_pool = _make_mock_pool()
     with patch("asyncpg.create_pool", new=AsyncMock(return_value=mock_pool)):
@@ -152,7 +163,7 @@ async def test_initialize_schema_creates_vector_extension() -> None:
         )
         await store.initialize_schema()
 
-    sqls = [c.args[0].lower() for c in mock_pool.execute.call_args_list]
+    sqls = [c.args[0].lower() for c in mock_asyncpg_connect.execute.call_args_list]
     assert any("create extension if not exists vector" in s for s in sqls)
 
 
@@ -198,6 +209,20 @@ async def test_initialize_schema_creates_hnsw_index() -> None:
     sqls = [c.args[0].lower() for c in mock_pool.execute.call_args_list]
     assert any("hnsw" in s and "memory_archive" in s for s in sqls)
     assert any("vector_cosine_ops" in s for s in sqls)
+
+
+async def test_initialize_schema_creates_composite_and_gin_indexes() -> None:
+    """Schema init creates composite user_id/timestamp and GIN text indexes."""
+    mock_pool = _make_mock_pool()
+    with patch("asyncpg.create_pool", new=AsyncMock(return_value=mock_pool)):
+        store = PostgresStore(
+            embed_fn=_embed_fn, dsn="postgresql://localhost/db", vector_size=3
+        )
+        await store.initialize_schema()
+
+    sqls = [c.args[0].lower() for c in mock_pool.execute.call_args_list]
+    assert any("memory_archive_user_ts_idx" in s for s in sqls)
+    assert any("memory_archive_fact_text_fts_idx" in s for s in sqls)
 
 
 # ── update_section ────────────────────────────────────────────────────────────
@@ -382,6 +407,7 @@ async def test_ingest_concurrency_serializes(
 ) -> None:
     """Two concurrent ingest calls for the same user execute with advisory lock."""
     import asyncio
+
     mock_pool.fetchval.side_effect = [None, "id1", None, "id2"]
     fact1 = _make_fact(text="fact 1")
     fact2 = _make_fact(text="fact 2")

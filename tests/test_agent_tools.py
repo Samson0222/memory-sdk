@@ -55,7 +55,9 @@ def mock_client() -> AsyncMock:
 
 def test_search_schema_has_correct_name() -> None:
     """Schema name must be exactly 'Search_Personal_History'."""
-    assert SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["name"] == "Search_Personal_History"
+    assert (
+        SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["name"] == "Search_Personal_History"
+    )
 
 
 def test_search_schema_has_description() -> None:
@@ -88,7 +90,9 @@ def test_search_schema_query_type_is_string() -> None:
 
 def test_search_schema_requires_query() -> None:
     """'query' must appear in the required array."""
-    required = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"].get("required", [])
+    required = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"].get(
+        "required", []
+    )
     assert "query" in required
 
 
@@ -106,13 +110,17 @@ def test_search_schema_has_after_date_property() -> None:
 
 def test_search_schema_before_date_is_optional() -> None:
     """'before_date' must NOT appear in the required array."""
-    required = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"].get("required", [])
+    required = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"].get(
+        "required", []
+    )
     assert "before_date" not in required
 
 
 def test_search_schema_after_date_is_optional() -> None:
     """'after_date' must NOT appear in the required array."""
-    required = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"].get("required", [])
+    required = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"].get(
+        "required", []
+    )
     assert "after_date" not in required
 
 
@@ -379,6 +387,7 @@ async def test_toolkit_delete_memory_returns_true(
 async def test_search_accepts_json_string_arguments(mock_client: AsyncMock) -> None:
     """search_personal_history() can parse a JSON string arguments payload."""
     import json
+
     args_json = json.dumps({"query": "FastAPI migration", "before_date": "2024-06-01"})
     await search_personal_history(mock_client, "user1", args_json)
     mock_client.search.assert_called_once()
@@ -390,9 +399,9 @@ async def test_search_accepts_json_string_arguments(mock_client: AsyncMock) -> N
 async def test_delete_accepts_json_string_arguments(mock_client: AsyncMock) -> None:
     """delete_memory() can parse a JSON string arguments payload."""
     import json
+
     args_json = json.dumps({"memory_id": "mem-123"})
     await delete_memory(mock_client, "user1", args_json)
     mock_client.delete_memory.assert_called_once()
     call = mock_client.delete_memory.call_args
     assert "mem-123" in str(call)
-

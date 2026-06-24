@@ -79,8 +79,8 @@ client = MemoryClient()
 
 The SDK provides wrappers for seamless integration with agent frameworks:
 - **LangGraph / OpenAI-schema tools:** 
-  - `Search_Personal_History(query, before_date, after_date)`
-  - `Delete_Memory(memory_id)`
+  - `search_history(query, before_date, after_date)`
+  - `delete_memory(memory_id)`
 
 ## Development
 

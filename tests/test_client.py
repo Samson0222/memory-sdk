@@ -325,6 +325,7 @@ async def test_search_with_before(
 ) -> None:
     """passing before kwargs populates the SearchQuery.before field."""
     from datetime import datetime, timezone
+
     await local_client.search(
         user_id="user1", query="test", before=datetime(2024, 6, 1, tzinfo=timezone.utc)
     )
@@ -340,6 +341,7 @@ async def test_search_with_after(
 ) -> None:
     """passing after kwarg populates the SearchQuery.after field."""
     from datetime import datetime, timezone
+
     await local_client.search(
         user_id="user1", query="test", after=datetime(2024, 1, 15, tzinfo=timezone.utc)
     )
@@ -502,6 +504,3 @@ async def test_aclose_closes_separate_stores() -> None:
 
     store1.close.assert_awaited_once()
     store2.close.assert_awaited_once()
-
-
-

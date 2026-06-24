@@ -34,6 +34,7 @@ def _hash_str(val: str | None) -> str:
     if not val:
         return ""
     import hashlib
+
     return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
 
 
@@ -108,6 +109,8 @@ class ArchiveEngine:
             try:
                 ids = await self._store.ingest(user_id, batch)
                 all_inserted.extend(ids)
+            except ValueError:
+                raise
             except Exception as e:
                 logger.error(
                     "ingest: FAILED user=<redacted> batch_start=%d",

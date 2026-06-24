@@ -35,6 +35,14 @@ from memory_sdk.storage.base import BaseStateStore, BaseVectorStore
 logger = logging.getLogger(__name__)
 
 
+def _hash_str(val: str | None) -> str:
+    if not val:
+        return ""
+    import hashlib
+
+    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
+
+
 def _cosine_sim(a: list[float], b: list[float]) -> float:
     """Cosine similarity between two vectors (handles non-normalised inputs)."""
     dot = sum(x * y for x, y in zip(a, b))
@@ -105,9 +113,14 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         pgvector codec is active on every connection.
         """
         try:
-            self._pool = await asyncpg.create_pool(self._dsn, init=register_vector)
+            # Connect temporarily to run CREATE EXTENSION before pool registration hook runs
+            conn = await asyncpg.connect(self._dsn)
+            try:
+                await conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+            finally:
+                await conn.close()
 
-            await self._pool.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+            self._pool = await asyncpg.create_pool(self._dsn, init=register_vector)
 
             await self._pool.execute(
                 """
@@ -138,8 +151,29 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
                 ON memory_archive USING hnsw (embedding vector_cosine_ops);
                 """
             )
-        except asyncpg.PostgresError as e:
-            raise MemoryStorageError("Failed to initialize PostgreSQL schema") from e
+
+            await self._pool.execute(
+                """
+                CREATE INDEX IF NOT EXISTS memory_archive_user_ts_idx
+                ON memory_archive (user_id, timestamp);
+                """
+            )
+
+            await self._pool.execute(
+                """
+                CREATE INDEX IF NOT EXISTS memory_archive_fact_text_fts_idx
+                ON memory_archive USING gin (to_tsvector('english', fact_text));
+                """
+            )
+        except Exception as e:
+            if self._pool is not None:
+                await self._pool.close()
+                self._pool = None
+            if isinstance(e, asyncpg.PostgresError):
+                raise MemoryStorageError(
+                    "Failed to initialize PostgreSQL schema"
+                ) from e
+            raise
 
         self._initialized = True
         logger.info(
@@ -230,7 +264,11 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
             section_name,
             content,
         )
-        logger.info("update_section user=%s section=%s", user_id, section_name)
+        logger.info(
+            "update_section user=%s section=%s",
+            _hash_str(user_id),
+            _hash_str(section_name),
+        )
 
     async def append_to_section(
         self,
@@ -275,7 +313,11 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
             section_name,
             content,
         )
-        logger.info("append_to_section user=%s section=%s", user_id, section_name)
+        logger.info(
+            "append_to_section user=%s section=%s",
+            _hash_str(user_id),
+            _hash_str(section_name),
+        )
 
     async def delete_section(
         self,
@@ -304,7 +346,11 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         )
         existed = row is not None
         if existed:
-            logger.info("delete_section user=%s section=%s", user_id, section_name)
+            logger.info(
+                "delete_section user=%s section=%s",
+                _hash_str(user_id),
+                _hash_str(section_name),
+            )
         return existed
 
     # ── BaseVectorStore ───────────────────────────────────────────────────────
@@ -338,21 +384,26 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         async with self._pool.acquire() as conn:  # type: ignore[union-attr]
             async with conn.transaction():
                 # Acquire a transaction-scoped advisory lock based on user_id hash
-                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1));", user_id)
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext($1));", user_id
+                )
 
                 for fact in facts:
                     if fact.user_id != user_id:
-                        raise ValueError(f"Fact user_id {fact.user_id!r} does not match ingest user_id {user_id!r}")
+                        raise ValueError(
+                            f"Fact user_id {fact.user_id!r} does not match ingest user_id {user_id!r}"
+                        )
                     vec = self._embed_fn(fact.fact_text)
 
                     # Level 1: in-batch deduplication (guards within-call duplicates).
                     if any(
-                        _cosine_sim(vec, bv) >= self._dedup_threshold for bv in batch_vectors
+                        _cosine_sim(vec, bv) >= self._dedup_threshold
+                        for bv in batch_vectors
                     ):
                         logger.info(
-                            "ingest: in-batch dedup skip user=%s text='%.60s'",
-                            user_id,
-                            fact.fact_text,
+                            "ingest: in-batch dedup skip user=%s memory_id=%s",
+                            _hash_str(user_id),
+                            fact.memory_id,
                         )
                         continue
 
@@ -372,9 +423,9 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
                     )
                     if existing is not None:
                         logger.info(
-                            "ingest: persistent dedup skip user=%s text='%.60s'",
-                            user_id,
-                            fact.fact_text,
+                            "ingest: persistent dedup skip user=%s memory_id=%s",
+                            _hash_str(user_id),
+                            fact.memory_id,
                         )
                         continue
 
@@ -398,7 +449,11 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
                     if inserted_id:
                         inserted.append(inserted_id)
                         batch_vectors.append(vec)
-                        logger.info("ingest: stored memory_id=%s user=%s", inserted_id, user_id)
+                        logger.info(
+                            "ingest: stored memory_id=%s user=%s",
+                            inserted_id,
+                            _hash_str(user_id),
+                        )
 
         return inserted
 
@@ -502,5 +557,7 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         )
         found = row is not None
         if found:
-            logger.info("delete: removed memory_id=%s user=%s", memory_id, user_id)
+            logger.info(
+                "delete: removed memory_id=%s user=%s", memory_id, _hash_str(user_id)
+            )
         return found

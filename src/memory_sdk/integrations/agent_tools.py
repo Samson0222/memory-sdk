@@ -88,13 +88,13 @@ DELETE_MEMORY_SCHEMA: dict[str, Any] = {
 }
 
 
-
 # ── Utility routing functions ─────────────────────────────────────────────────
 
 
 def _parse_arguments(arguments: dict[str, Any] | str) -> dict[str, Any]:
     if isinstance(arguments, str):
         import json
+
         return json.loads(arguments)
     return arguments
 
@@ -127,9 +127,19 @@ async def search_personal_history(
     after: datetime | None = None
 
     if before_date:
-        before = datetime.fromisoformat(before_date).replace(tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(before_date)
+        before = (
+            dt.astimezone(timezone.utc)
+            if dt.tzinfo is not None
+            else dt.replace(tzinfo=timezone.utc)
+        )
     if after_date:
-        after = datetime.fromisoformat(after_date).replace(tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(after_date)
+        after = (
+            dt.astimezone(timezone.utc)
+            if dt.tzinfo is not None
+            else dt.replace(tzinfo=timezone.utc)
+        )
 
     return await client.search(user_id=user_id, query=query, before=before, after=after)
 
@@ -183,7 +193,9 @@ class MemoryAgentToolkit:
         """Return all tool schemas registered on this toolkit."""
         return [SEARCH_PERSONAL_HISTORY_SCHEMA, DELETE_MEMORY_SCHEMA]
 
-    async def search_history(self, arguments: dict[str, Any] | str) -> list[ExtractedFact]:
+    async def search_history(
+        self, arguments: dict[str, Any] | str
+    ) -> list[ExtractedFact]:
         """Route a ``Search_Personal_History`` tool call to the archive.
 
         Args:

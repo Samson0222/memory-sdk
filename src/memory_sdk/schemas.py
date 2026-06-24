@@ -52,7 +52,6 @@ class MemoryPayload(BaseModel):
         return self
 
 
-
 class ExtractedFact(BaseModel):
     """A single high-fidelity fact produced by the consolidation worker.
 
@@ -84,7 +83,6 @@ class ExtractedFact(BaseModel):
                 raise ValueError("timestamp must be a timezone-aware datetime")
             self.timestamp = self.timestamp.astimezone(timezone.utc)
         return self
-
 
 
 class SubstrateSection(BaseModel):

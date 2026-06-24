@@ -44,7 +44,9 @@ def _hash_str(val: str | None) -> str:
     if not val:
         return ""
     import hashlib
+
     return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
+
 
 # ── System prompts ─────────────────────────────────────────────────────────────
 
@@ -233,7 +235,11 @@ class ConsolidationWorker:
                 self.HOT_CONSOLIDATION_THRESHOLD,
                 _hash_str(payload.user_id),
             )
-            logger.info("consolidate_hot: skipped score=%.3f threshold=%.3f", importance_score, self.HOT_CONSOLIDATION_THRESHOLD)
+            logger.info(
+                "consolidate_hot: skipped score=%.3f threshold=%.3f",
+                importance_score,
+                self.HOT_CONSOLIDATION_THRESHOLD,
+            )
             return None
 
         logger.debug(
@@ -258,18 +264,24 @@ class ConsolidationWorker:
 
         # ── Step 1: Coreference Resolution ────────────────────────────────────
         resolved = await self._resolve_coreferences(transcript)
-        logger.debug("_run_pipeline: coreference done user=%s", _hash_str(payload.user_id))
+        logger.debug(
+            "_run_pipeline: coreference done user=%s", _hash_str(payload.user_id)
+        )
         logger.info("_run_pipeline: coreference done")
 
         # ── Step 2: Conflict Detection (Read-Before-Write) ────────────────────
         await self._detect_and_resolve_conflicts(payload.user_id, resolved)
-        logger.debug("_run_pipeline: conflict detection done user=%s", _hash_str(payload.user_id))
+        logger.debug(
+            "_run_pipeline: conflict detection done user=%s", _hash_str(payload.user_id)
+        )
         logger.info("_run_pipeline: conflict detection done")
 
         # ── Step 3: Extraction → Archive Ingest ───────────────────────────────
         facts = await self._extract_facts(payload.user_id, payload.session_id, resolved)
         logger.debug(
-            "_run_pipeline: extracted %d facts user=%s", len(facts), _hash_str(payload.user_id)
+            "_run_pipeline: extracted %d facts user=%s",
+            len(facts),
+            _hash_str(payload.user_id),
         )
         logger.info("_run_pipeline: extracted %d facts", len(facts))
 
@@ -297,9 +309,7 @@ class ConsolidationWorker:
         sections = await self._substrate.get_sections(user_id)
 
         if not sections:
-            logger.info(
-                "_detect_and_resolve_conflicts: substrate empty, skipping"
-            )
+            logger.info("_detect_and_resolve_conflicts: substrate empty, skipping")
             return
 
         known_sections = {s.section_name for s in sections}
@@ -317,24 +327,32 @@ class ConsolidationWorker:
             conflicts_raw = data.get("conflicts", [])
             if not isinstance(conflicts_raw, list):
                 raise ValueError("'conflicts' is not a list")
-            conflicts: list[dict[str, Any]] = [c for c in conflicts_raw if isinstance(c, dict)]
+            conflicts: list[dict[str, Any]] = [
+                c for c in conflicts_raw if isinstance(c, dict)
+            ]
         except (json.JSONDecodeError, ValueError) as e:
             logger.error(
-                "_detect_and_resolve_conflicts: LLM returned invalid JSON (%s), skipping", e
+                "_detect_and_resolve_conflicts: LLM returned invalid JSON (%s), skipping",
+                e,
             )
             return
 
         for conflict in conflicts:
             section_name_raw = conflict.get("section_name")
             new_content_raw = conflict.get("new_content")
-            if not isinstance(section_name_raw, str) or not isinstance(new_content_raw, str):
+            if not isinstance(section_name_raw, str) or not isinstance(
+                new_content_raw, str
+            ):
                 continue
             section_name = section_name_raw.strip()
             new_content = new_content_raw.strip()
             if not section_name or not new_content:
                 continue
             if section_name not in known_sections:
-                logger.warning("_detect_and_resolve_conflicts: LLM returned unknown section=%r", section_name)
+                logger.warning(
+                    "_detect_and_resolve_conflicts: LLM returned unknown section=%r",
+                    section_name,
+                )
                 continue
             logger.debug(
                 "_detect_and_resolve_conflicts: conflict resolved section=%r user=%s",
@@ -364,7 +382,9 @@ class ConsolidationWorker:
             raw_facts_list = data.get("facts", [])
             if not isinstance(raw_facts_list, list):
                 raise ValueError("'facts' is not a list")
-            raw_facts: list[dict[str, Any]] = [f for f in raw_facts_list if isinstance(f, dict)]
+            raw_facts: list[dict[str, Any]] = [
+                f for f in raw_facts_list if isinstance(f, dict)
+            ]
         except (json.JSONDecodeError, ValueError) as e:
             logger.error("_extract_facts: LLM returned invalid JSON (%s)", e)
             return []

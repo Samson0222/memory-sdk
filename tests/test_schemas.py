@@ -72,6 +72,22 @@ class TestMemoryPayload:
         payload = MemoryPayload(user_id="u", messages=[])
         assert payload.timestamp.utcoffset().total_seconds() == 0  # type: ignore[union-attr]
 
+    def test_timestamp_naive_raises(self) -> None:
+        from datetime import datetime
+
+        naive = datetime.now()
+        with pytest.raises(ValidationError):
+            MemoryPayload(user_id="u", messages=[], timestamp=naive)
+
+    def test_timestamp_non_utc_normalized(self) -> None:
+        from datetime import datetime, timezone, timedelta
+
+        tz_tokyo = timezone(timedelta(hours=9))
+        dt = datetime(2026, 6, 25, 9, 0, 0, tzinfo=tz_tokyo)
+        payload = MemoryPayload(user_id="u", messages=[], timestamp=dt)
+        assert payload.timestamp.tzinfo == timezone.utc
+        assert payload.timestamp.hour == 0
+
     def test_invalid_message_role_raises(self) -> None:
         with pytest.raises(ValidationError):
             MemoryPayload(
@@ -115,6 +131,22 @@ class TestExtractedFact:
     def test_timestamp_is_utc(self) -> None:
         fact = ExtractedFact(**self._valid_fact())
         assert fact.timestamp.utcoffset().total_seconds() == 0  # type: ignore[union-attr]
+
+    def test_timestamp_naive_raises(self) -> None:
+        from datetime import datetime
+
+        naive = datetime.now()
+        with pytest.raises(ValidationError):
+            ExtractedFact(**self._valid_fact(timestamp=naive))
+
+    def test_timestamp_non_utc_normalized(self) -> None:
+        from datetime import datetime, timezone, timedelta
+
+        tz_tokyo = timezone(timedelta(hours=9))
+        dt = datetime(2026, 6, 25, 9, 0, 0, tzinfo=tz_tokyo)
+        fact = ExtractedFact(**self._valid_fact(timestamp=dt))
+        assert fact.timestamp.tzinfo == timezone.utc
+        assert fact.timestamp.hour == 0
 
     def test_importance_score_below_zero_raises(self) -> None:
         with pytest.raises(ValidationError):
@@ -217,6 +249,26 @@ class TestSearchQuery:
         q = SearchQuery(query="test", after=now, before=now)
         assert q.after == now
         assert q.before == now
+
+    def test_dates_naive_raises(self) -> None:
+        from datetime import datetime
+
+        naive = datetime.now()
+        with pytest.raises(ValidationError):
+            SearchQuery(query="test", before=naive)
+        with pytest.raises(ValidationError):
+            SearchQuery(query="test", after=naive)
+
+    def test_dates_non_utc_normalized(self) -> None:
+        from datetime import datetime, timezone, timedelta
+
+        tz_tokyo = timezone(timedelta(hours=9))
+        dt = datetime(2026, 6, 25, 9, 0, 0, tzinfo=tz_tokyo)
+        q = SearchQuery(query="test", before=dt, after=dt)
+        assert q.before.tzinfo == timezone.utc
+        assert q.before.hour == 0
+        assert q.after.tzinfo == timezone.utc
+        assert q.after.hour == 0
 
     def test_user_id_filter(self) -> None:
         q = SearchQuery(query="test", user_id="user-999")

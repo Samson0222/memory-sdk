@@ -29,8 +29,8 @@ def _hash_str(val: str | None) -> str:
     if not val:
         return ""
     import hashlib
-    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
 
+    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
 
 
 def _require_user_id(user_id: str) -> None:
@@ -85,7 +85,7 @@ class SubstrateEngine:
         logger.debug(
             "get_sections user=%s requested=%s returned=%d",
             _hash_str(user_id),
-            section_names,
+            [_hash_str(n) for n in section_names] if section_names else None,
             len(sections),
         )
         logger.info("get_sections request completed returned=%d", len(sections))
@@ -119,17 +119,17 @@ class SubstrateEngine:
             await self._store.update_section(user_id, section_name, content)
         except Exception as e:
             logger.error(
-                "update_section FAILED user=<redacted> section=%r",
-                section_name,
+                "update_section FAILED user=<redacted> section=%s",
+                _hash_str(section_name),
                 exc_info=True,
             )
             raise MemoryStorageError(
                 "Failed to update substrate section due to a storage error"
             ) from e
         logger.debug(
-            "update_section user=%s section=%r chars=%d",
+            "update_section user=%s section=%s chars=%d",
             _hash_str(user_id),
-            section_name,
+            _hash_str(section_name),
             len(content),
         )
         logger.info("update_section request completed chars=%d", len(content))
@@ -159,17 +159,17 @@ class SubstrateEngine:
             await self._store.append_to_section(user_id, section_name, content)
         except Exception as e:
             logger.error(
-                "append_to_section FAILED user=<redacted> section=%r",
-                section_name,
+                "append_to_section FAILED user=<redacted> section=%s",
+                _hash_str(section_name),
                 exc_info=True,
             )
             raise MemoryStorageError(
                 "Failed to append to substrate section due to a storage error"
             ) from e
         logger.debug(
-            "append_to_section user=%s section=%r chars=%d",
+            "append_to_section user=%s section=%s chars=%d",
             _hash_str(user_id),
-            section_name,
+            _hash_str(section_name),
             len(content),
         )
         logger.info("append_to_section request completed chars=%d", len(content))
