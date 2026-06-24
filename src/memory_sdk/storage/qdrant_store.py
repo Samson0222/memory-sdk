@@ -91,6 +91,7 @@ class QdrantStore(BaseVectorStore):
         self._dedup_threshold = dedup_threshold
         self._client = AsyncQdrantClient(location=location)
         self._initialized = False
+        self._init_lock = asyncio.Lock()
         self._user_locks: dict[str, asyncio.Lock] = {}
 
     def _get_user_lock(self, user_id: str) -> asyncio.Lock:
@@ -103,16 +104,19 @@ class QdrantStore(BaseVectorStore):
     async def _ensure_collection(self) -> None:
         if self._initialized:
             return
-        collections = await self._client.get_collections()
-        existing = {c.name for c in collections.collections}
-        if self._collection_name not in existing:
-            await self._client.create_collection(
-                collection_name=self._collection_name,
-                vectors_config=VectorParams(
-                    size=self._vector_size, distance=Distance.COSINE
-                ),
-            )
-        self._initialized = True
+        async with self._init_lock:
+            if self._initialized:
+                return
+            collections = await self._client.get_collections()
+            existing = {c.name for c in collections.collections}
+            if self._collection_name not in existing:
+                await self._client.create_collection(
+                    collection_name=self._collection_name,
+                    vectors_config=VectorParams(
+                        size=self._vector_size, distance=Distance.COSINE
+                    ),
+                )
+            self._initialized = True
 
     def _build_user_filter(self, user_id: Optional[str]) -> Optional[Filter]:
         if user_id is None:
@@ -227,32 +231,55 @@ class QdrantStore(BaseVectorStore):
 
         dense_vec = self._embed_fn(query.query)
 
-        # Query all points for the user up to a generous limit to enable BM25 scoring over the corpus
-        dense_results = await self._client.query_points(
-            collection_name=self._collection_name,
-            query=dense_vec,
-            limit=10000,
-            query_filter=self._build_user_filter(query.user_id),
-            with_payload=True,
-        )
+        # Fetch all points matching user_id scoped filter using scroll (with payload and vectors)
+        all_points = []
+        offset = None
+        while True:
+            scroll_result = await self._client.scroll(
+                collection_name=self._collection_name,
+                scroll_filter=self._build_user_filter(query.user_id),
+                limit=1000,
+                with_payload=True,
+                with_vectors=True,
+                offset=offset,
+            )
+            points, next_offset = scroll_result
+            all_points.extend(points)
+            if not next_offset:
+                break
+            offset = next_offset
 
-        if not dense_results.points:
+        if not all_points:
             return []
 
-        # Parse payloads into ExtractedFact objects
+        # Parse payloads into ExtractedFact objects and calculate dense scores manually
         facts_list: list[ExtractedFact] = []
-        for p in dense_results.points:
+        dense_score_map: dict[str, float] = {}
+        for p in all_points:
             payload = p.payload or {}
-            facts_list.append(
-                ExtractedFact(
-                    memory_id=str(p.id),
-                    user_id=str(payload.get("user_id", "")),
-                    session_id=str(payload.get("session_id", "")),
-                    fact_text=str(payload.get("fact_text", "")),
-                    importance_score=float(payload.get("importance_score", 0.0)),
-                    timestamp=datetime.fromisoformat(str(payload.get("timestamp"))),
-                )
+            # Retrieve vector and handle single unnamed vector
+            vector_data = p.vector
+            if isinstance(vector_data, dict):
+                # Named vectors or multiple vectors config fallback
+                vec = vector_data.get("") or list(vector_data.values())[0]
+            else:
+                vec = vector_data
+
+            fact = ExtractedFact(
+                memory_id=str(p.id),
+                user_id=str(payload.get("user_id", "")),
+                session_id=str(payload.get("session_id", "")),
+                fact_text=str(payload.get("fact_text", "")),
+                importance_score=float(payload.get("importance_score", 0.0)),
+                timestamp=datetime.fromisoformat(str(payload.get("timestamp"))),
             )
+            facts_list.append(fact)
+
+            # Compute dense score using _cosine_sim
+            if vec:
+                dense_score_map[fact.memory_id] = _cosine_sim(dense_vec, vec)
+            else:
+                dense_score_map[fact.memory_id] = 0.0
 
         # BM25 over the relevant corpus
         corpus_texts = [f.fact_text for f in facts_list]
@@ -261,8 +288,6 @@ class QdrantStore(BaseVectorStore):
         raw_scores = bm25.get_scores(query.query.lower().split())
         max_bm25 = float(raw_scores.max()) if len(raw_scores) > 0 else 0.0
         normalizer = max_bm25 if max_bm25 > 0.0 else 1.0
-
-        dense_score_map = {str(p.id): float(p.score) for p in dense_results.points}
 
         scored: list[tuple[float, ExtractedFact]] = []
         for i, fact in enumerate(facts_list):

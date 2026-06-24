@@ -68,10 +68,18 @@ class LocalJsonStore(BaseStateStore):
         return json.loads(content)  # type: ignore[return-value]
 
     async def _save(self, user_id: str, data: dict[str, str]) -> None:
-        async with aiofiles.open(
-            self._get_file_path(user_id), mode="w", encoding="utf-8"
-        ) as fh:
+        target_path = self._get_file_path(user_id)
+        temp_path = target_path.with_suffix(".tmp")
+        async with aiofiles.open(temp_path, mode="w", encoding="utf-8") as fh:
             await fh.write(json.dumps(data, indent=2))
+            await fh.flush()
+            import os
+            try:
+                os.fsync(fh._file.fileno())
+            except Exception:
+                pass
+        import os
+        os.replace(str(temp_path), str(target_path))
 
     # ── BaseStateStore interface ───────────────────────────────────────────────
 

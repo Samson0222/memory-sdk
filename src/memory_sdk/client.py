@@ -44,6 +44,13 @@ from memory_sdk.storage.qdrant_store import QdrantStore
 logger = logging.getLogger(__name__)
 
 
+def _hash_str(val: Optional[str]) -> str:
+    if not val:
+        return ""
+    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
+
+
+
 # ── Default LLM function ──────────────────────────────────────────────────────
 
 
@@ -203,7 +210,7 @@ class MemoryClient:
                 empty or whitespace.
         """
         self._validate_user_id(payload.user_id)
-        logger.debug("ingest: user=%s session=%s", payload.user_id, payload.session_id)
+        logger.debug("ingest: user=%s session=%s", _hash_str(payload.user_id), _hash_str(payload.session_id))
         logger.info("ingest: request started for redacted user")
         return await self._worker.consolidate(payload)
 
@@ -236,7 +243,7 @@ class MemoryClient:
                 whitespace.
         """
         self._validate_user_id(user_id)
-        logger.debug("search: user=%s query='%.80s'", user_id, query)
+        logger.debug("search: user=%s query=%s", _hash_str(user_id), _hash_str(query))
         logger.info("search: request started for redacted user and query")
 
         search_query = SearchQuery(
@@ -269,7 +276,7 @@ class MemoryClient:
                 whitespace.
         """
         self._validate_user_id(user_id)
-        logger.debug("get_state: user=%s sections=%s", user_id, section_names)
+        logger.debug("get_state: user=%s sections=%s", _hash_str(user_id), section_names)
         logger.info("get_state: request started for redacted user")
         return await self._substrate.get_sections(user_id, section_names)
 
@@ -303,6 +310,6 @@ class MemoryClient:
                 whitespace.
         """
         self._validate_user_id(user_id)
-        logger.debug("delete_memory: user=%s memory_id=%s", user_id, memory_id)
+        logger.debug("delete_memory: user=%s memory_id=%s", _hash_str(user_id), _hash_str(memory_id))
         logger.info("delete_memory: request started for redacted user")
         return await self._archive.delete(user_id, memory_id)

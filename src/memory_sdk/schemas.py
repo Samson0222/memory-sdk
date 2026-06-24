@@ -42,6 +42,14 @@ class MemoryPayload(BaseModel):
     messages: list[ChatMessage]
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+    @model_validator(mode="after")
+    def verify_timestamp_tz(self) -> MemoryPayload:
+        """Enforce that timestamp is timezone-aware."""
+        if self.timestamp is not None and self.timestamp.tzinfo is None:
+            raise ValueError("timestamp must be a timezone-aware datetime")
+        return self
+
+
 
 class ExtractedFact(BaseModel):
     """A single high-fidelity fact produced by the consolidation worker.
@@ -65,6 +73,14 @@ class ExtractedFact(BaseModel):
     fact_text: str
     importance_score: float = Field(ge=0.0, le=1.0)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    @model_validator(mode="after")
+    def verify_timestamp_tz(self) -> ExtractedFact:
+        """Enforce that timestamp is timezone-aware."""
+        if self.timestamp is not None and self.timestamp.tzinfo is None:
+            raise ValueError("timestamp must be a timezone-aware datetime")
+        return self
+
 
 
 class SubstrateSection(BaseModel):

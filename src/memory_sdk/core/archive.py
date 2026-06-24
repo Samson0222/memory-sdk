@@ -29,6 +29,14 @@ from memory_sdk.storage.base import BaseVectorStore
 
 logger = logging.getLogger(__name__)
 
+
+def _hash_str(val: str | None) -> str:
+    if not val:
+        return ""
+    import hashlib
+    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
+
+
 _DEFAULT_INGEST_BATCH_SIZE = 100
 
 
@@ -88,8 +96,7 @@ class ArchiveEngine:
         """
         _require_user_id(user_id)
         logger.info(
-            "ingest: start user=%s facts=%d batch_size=%d",
-            user_id,
+            "ingest: start user=<redacted> facts=%d batch_size=%d",
             len(facts),
             self._ingest_batch_size,
         )
@@ -103,8 +110,7 @@ class ArchiveEngine:
                 all_inserted.extend(ids)
             except Exception as e:
                 logger.error(
-                    "ingest: FAILED user=%s batch_start=%d",
-                    user_id,
+                    "ingest: FAILED user=<redacted> batch_start=%d",
                     batch_start,
                     exc_info=True,
                 )
@@ -112,8 +118,7 @@ class ArchiveEngine:
                     f"Failed to ingest facts for user {user_id!r}"
                 ) from e
         logger.info(
-            "ingest: complete user=%s submitted=%d inserted=%d",
-            user_id,
+            "ingest: complete user=<redacted> submitted=%d inserted=%d",
             len(facts),
             len(all_inserted),
         )
@@ -140,10 +145,11 @@ class ArchiveEngine:
         Raises:
             MemoryStorageError: If the storage backend raises any exception.
         """
+        _require_user_id(query.user_id)
         logger.debug(
-            "hybrid_search: user=%s query='%.80s' top_k=%d offset=%d",
-            query.user_id,
-            query.query,
+            "hybrid_search: user=%s query=%s top_k=%d offset=%d",
+            _hash_str(query.user_id),
+            _hash_str(query.query),
             query.top_k,
             query.offset,
         )
@@ -155,14 +161,13 @@ class ArchiveEngine:
         try:
             results = await self._store.hybrid_search(query)
         except Exception as e:
-            logger.error("hybrid_search: FAILED user=%s", query.user_id, exc_info=True)
+            logger.error("hybrid_search: FAILED user=<redacted>", exc_info=True)
             raise MemoryStorageError(
                 f"Failed to search archive for user {query.user_id!r}"
             ) from e
         logger.info(
-            "hybrid_search: returned %d results user=%s",
+            "hybrid_search: returned %d results user=<redacted>",
             len(results),
-            query.user_id,
         )
         return results
 
@@ -186,14 +191,12 @@ class ArchiveEngine:
             MemoryStorageError: If the storage backend raises any exception.
         """
         _require_user_id(user_id)
-        logger.info("delete: user=%s memory_id=%s", user_id, memory_id)
+        logger.info("delete: user=<redacted> memory_id=<redacted>")
         try:
             result = await self._store.delete(user_id, memory_id)
         except Exception as e:
             logger.error(
-                "delete: FAILED user=%s memory_id=%s",
-                user_id,
-                memory_id,
+                "delete: FAILED user=<redacted> memory_id=<redacted>",
                 exc_info=True,
             )
             raise MemoryStorageError(

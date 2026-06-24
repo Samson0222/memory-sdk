@@ -266,9 +266,10 @@ class ConsolidationWorker:
         logger.info("_run_pipeline: extracted %d facts", len(facts))
 
         if facts:
-            await self._archive.ingest(payload.user_id, facts)
+            inserted_ids = set(await self._archive.ingest(payload.user_id, facts))
+            return [f for f in facts if f.memory_id in inserted_ids]
 
-        return facts
+        return []
 
     # ── Step implementations ───────────────────────────────────────────────────
 
@@ -316,8 +317,12 @@ class ConsolidationWorker:
             return
 
         for conflict in conflicts:
-            section_name: str = str(conflict.get("section_name", "")).strip()
-            new_content: str = str(conflict.get("new_content", "")).strip()
+            section_name_raw = conflict.get("section_name")
+            new_content_raw = conflict.get("new_content")
+            if not isinstance(section_name_raw, str) or not isinstance(new_content_raw, str):
+                continue
+            section_name = section_name_raw.strip()
+            new_content = new_content_raw.strip()
             if not section_name or not new_content:
                 continue
             if section_name not in known_sections:
@@ -359,9 +364,9 @@ class ConsolidationWorker:
         facts: list[ExtractedFact] = []
         for item in raw_facts:
             raw_fact_text = item.get("fact_text")
-            if raw_fact_text is None:
+            if not isinstance(raw_fact_text, str):
                 continue
-            fact_text: str = str(raw_fact_text).strip()
+            fact_text: str = raw_fact_text.strip()
             if not fact_text:
                 continue
             try:

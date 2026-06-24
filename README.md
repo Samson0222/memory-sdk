@@ -15,7 +15,8 @@ An immutable vector ledger storing exact, high-fidelity interaction histories.
   - Returns exact detailed chunks, never summaries.
 
 ### 2. Active Substrate (Camp 2)
-A mutable, sectioned Markdown state backed by JSON. Keys are Markdown section headers; values are detailed text blocks.
+A mutable, sectioned Markdown state. Keys are Markdown section headers; values are detailed text blocks.
+- **Backends:** PostgreSQL JSONB (Primary) or local JSON file (Fallback)
 - **Features:** Supports targeted retrieval, full overwrites, and append operations.
 
 ### 3. Consolidation Worker
@@ -35,7 +36,7 @@ uv pip install -e .
 
 If you are a developer setting up the environment, run:
 ```bash
-uv add aiofiles asyncpg pgvector pydantic pydantic-settings python-dotenv qdrant-client rank-bm25
+uv sync --dev
 ```
 
 ## Configuration
@@ -58,13 +59,17 @@ The single public interface for the SDK is `MemoryClient`.
 
 ```python
 from memory_sdk.client import MemoryClient
-from memory_sdk.schemas import MemoryPayload
+from memory_sdk.schemas import MemoryPayload, ChatMessage
 
 # The SDK does not manage authentication; you must provide the user_id.
 client = MemoryClient()
 
 # Example async operations (conceptual)
-# payload = MemoryPayload(user_id="user123", session_id="ses123", raw_text="...")
+# messages = [
+#     ChatMessage(role="user", content="I prefer PostgreSQL over MySQL."),
+#     ChatMessage(role="assistant", content="Got it, noted your preference.")
+# ]
+# payload = MemoryPayload(user_id="user123", session_id="ses123", messages=messages)
 # await client.ingest(payload=payload)
 # results = await client.search(user_id="user123", query="...")
 # state = await client.get_state(user_id="user123")

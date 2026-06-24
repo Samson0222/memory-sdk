@@ -335,63 +335,70 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         inserted: list[str] = []
         batch_vectors: list[list[float]] = []
 
-        for fact in facts:
-            if fact.user_id != user_id:
-                raise ValueError(f"Fact user_id {fact.user_id!r} does not match ingest user_id {user_id!r}")
-            vec = self._embed_fn(fact.fact_text)
+        async with self._pool.acquire() as conn:  # type: ignore[union-attr]
+            async with conn.transaction():
+                # Acquire a transaction-scoped advisory lock based on user_id hash
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1));", user_id)
 
-            # Level 1: in-batch deduplication (guards within-call duplicates).
-            if any(
-                _cosine_sim(vec, bv) >= self._dedup_threshold for bv in batch_vectors
-            ):
-                logger.info(
-                    "ingest: in-batch dedup skip user=%s text='%.60s'",
-                    user_id,
-                    fact.fact_text,
-                )
-                continue
+                for fact in facts:
+                    if fact.user_id != user_id:
+                        raise ValueError(f"Fact user_id {fact.user_id!r} does not match ingest user_id {user_id!r}")
+                    vec = self._embed_fn(fact.fact_text)
 
-            # Level 2: persistent deduplication via pgvector cosine distance.
-            # <=> returns cosine distance; threshold = 1 - similarity_threshold.
-            existing = await self._pool.fetchval(  # type: ignore[union-attr]
-                """
-                SELECT memory_id FROM memory_archive
-                WHERE user_id = $1
-                  AND embedding <=> $2 <= $3
-                ORDER BY embedding <=> $2
-                LIMIT 1;
-                """,
-                user_id,
-                vec,
-                1.0 - self._dedup_threshold,
-            )
-            if existing is not None:
-                logger.info(
-                    "ingest: persistent dedup skip user=%s text='%.60s'",
-                    user_id,
-                    fact.fact_text,
-                )
-                continue
+                    # Level 1: in-batch deduplication (guards within-call duplicates).
+                    if any(
+                        _cosine_sim(vec, bv) >= self._dedup_threshold for bv in batch_vectors
+                    ):
+                        logger.info(
+                            "ingest: in-batch dedup skip user=%s text='%.60s'",
+                            user_id,
+                            fact.fact_text,
+                        )
+                        continue
 
-            await self._pool.execute(  # type: ignore[union-attr]
-                """
-                INSERT INTO memory_archive
-                    (memory_id, user_id, session_id, fact_text,
-                     importance_score, timestamp, embedding)
-                VALUES ($1, $2, $3, $4, $5, $6, $7)
-                ON CONFLICT (memory_id) DO NOTHING;
-                """,
-                fact.memory_id,
-                fact.user_id,
-                fact.session_id,
-                fact.fact_text,
-                fact.importance_score,
-                fact.timestamp,
-                vec,
-            )
-            inserted.append(fact.memory_id)
-            batch_vectors.append(vec)
-            logger.info("ingest: stored memory_id=%s user=%s", fact.memory_id, user_id)
+                    # Level 2: persistent deduplication via pgvector cosine distance.
+                    # <=> returns cosine distance; threshold = 1 - similarity_threshold.
+                    existing = await conn.fetchval(
+                        """
+                        SELECT memory_id FROM memory_archive
+                        WHERE user_id = $1
+                          AND embedding <=> $2 <= $3
+                        ORDER BY embedding <=> $2
+                        LIMIT 1;
+                        """,
+                        user_id,
+                        vec,
+                        1.0 - self._dedup_threshold,
+                    )
+                    if existing is not None:
+                        logger.info(
+                            "ingest: persistent dedup skip user=%s text='%.60s'",
+                            user_id,
+                            fact.fact_text,
+                        )
+                        continue
+
+                    inserted_id = await conn.fetchval(
+                        """
+                        INSERT INTO memory_archive
+                            (memory_id, user_id, session_id, fact_text,
+                             importance_score, timestamp, embedding)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7)
+                        ON CONFLICT (memory_id) DO NOTHING
+                        RETURNING memory_id;
+                        """,
+                        fact.memory_id,
+                        fact.user_id,
+                        fact.session_id,
+                        fact.fact_text,
+                        fact.importance_score,
+                        fact.timestamp,
+                        vec,
+                    )
+                    if inserted_id:
+                        inserted.append(inserted_id)
+                        batch_vectors.append(vec)
+                        logger.info("ingest: stored memory_id=%s user=%s", inserted_id, user_id)
 
         return inserted
 

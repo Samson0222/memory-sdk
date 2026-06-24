@@ -57,12 +57,45 @@ def _make_fact(
 
 def _make_mock_pool() -> AsyncMock:
     """Return a fresh AsyncMock that mimics asyncpg's pool convenience methods."""
+    from unittest.mock import MagicMock, NonCallableMock
     pool = AsyncMock()
     pool.execute = AsyncMock(return_value="OK")
     pool.fetch = AsyncMock(return_value=[])
     pool.fetchrow = AsyncMock(return_value=None)
-    pool.fetchval = AsyncMock(return_value=None)
+
+    async def default_fetchval(sql, *args, **kwargs):
+        ret = pool.fetchval.return_value
+        if not isinstance(ret, NonCallableMock):
+            return ret
+        sql_lower = sql.lower()
+        if "select" in sql_lower:
+            return None
+        if "insert" in sql_lower:
+            return args[0] if args else None
+        return None
+
+    pool.fetchval = AsyncMock(side_effect=default_fetchval)
+
+    # Support acquire() context manager yielding a mock connection
+    conn = AsyncMock()
+    conn.execute = pool.execute
+    conn.fetch = pool.fetch
+    conn.fetchrow = pool.fetchrow
+    conn.fetchval = pool.fetchval
+
+    # transaction and acquire are synchronous methods returning context managers
+    conn.transaction = MagicMock()
+    transaction_ctx = AsyncMock()
+    conn.transaction.return_value = transaction_ctx
+    transaction_ctx.__aenter__ = AsyncMock(return_value=AsyncMock())
+
+    pool.acquire = MagicMock()
+    acquire_ctx = AsyncMock()
+    pool.acquire.return_value = acquire_ctx
+    acquire_ctx.__aenter__ = AsyncMock(return_value=conn)
+
     return pool
+
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -304,9 +337,10 @@ async def test_ingest_checks_dedup_with_cosine_distance_operator(
     initialized_store: PostgresStore, mock_pool: AsyncMock
 ) -> None:
     """Persistent dedup query must contain the pgvector <=> operator."""
-    mock_pool.fetchval.return_value = None  # no duplicate
-    await initialized_store.ingest("user1", [_make_fact()])
-    dedup_sql = mock_pool.fetchval.call_args.args[0].lower()
+    fact = _make_fact()
+    mock_pool.fetchval.side_effect = [None, fact.memory_id]
+    await initialized_store.ingest("user1", [fact])
+    dedup_sql = mock_pool.fetchval.call_args_list[0].args[0].lower()
     assert "<=>" in dedup_sql
 
 
@@ -317,32 +351,63 @@ async def test_ingest_skips_duplicate_fact(
     mock_pool.fetchval.return_value = "existing-memory-id"
     ids = await initialized_store.ingest("user1", [_make_fact()])
     assert ids == []
-    mock_pool.execute.assert_not_called()
+    assert mock_pool.execute.call_count == 1
+    assert "pg_advisory_xact_lock" in mock_pool.execute.call_args.args[0].lower()
 
 
 async def test_ingest_inserts_new_fact_and_returns_id(
     initialized_store: PostgresStore, mock_pool: AsyncMock
 ) -> None:
     """When no duplicate exists, the fact is inserted and its ID returned."""
-    mock_pool.fetchval.return_value = None
+    mock_pool.fetchval.side_effect = [None, "new-memory-id"]
     fact = _make_fact()
     ids = await initialized_store.ingest("user1", [fact])
-    assert ids == [fact.memory_id]
-    insert_sql = mock_pool.execute.call_args.args[0].lower()
+    assert ids == ["new-memory-id"]
+    insert_sql = mock_pool.fetchval.call_args_list[-1].args[0].lower()
     assert "insert into memory_archive" in insert_sql
+
+
+async def test_ingest_skipped_insert_returns_no_ids(
+    initialized_store: PostgresStore, mock_pool: AsyncMock
+) -> None:
+    """When the INSERT ... RETURNING statement returns None, no IDs are returned."""
+    mock_pool.fetchval.side_effect = [None, None]
+    fact = _make_fact()
+    ids = await initialized_store.ingest("user1", [fact])
+    assert ids == []
+
+
+async def test_ingest_concurrency_serializes(
+    initialized_store: PostgresStore, mock_pool: AsyncMock
+) -> None:
+    """Two concurrent ingest calls for the same user execute with advisory lock."""
+    import asyncio
+    mock_pool.fetchval.side_effect = [None, "id1", None, "id2"]
+    fact1 = _make_fact(text="fact 1")
+    fact2 = _make_fact(text="fact 2")
+
+    results = await asyncio.gather(
+        initialized_store.ingest("user1", [fact1]),
+        initialized_store.ingest("user1", [fact2]),
+    )
+
+    assert len(results) == 2
+    calls = [call.args[0].lower() for call in mock_pool.execute.call_args_list]
+    lock_calls = [c for c in calls if "pg_advisory_xact_lock" in c]
+    assert len(lock_calls) == 2
 
 
 async def test_ingest_insert_sql_passes_vector_as_parameter(
     initialized_store: PostgresStore, mock_pool: AsyncMock
 ) -> None:
     """The embedding vector is passed as a SQL parameter (not inlined)."""
-    mock_pool.fetchval.return_value = None
+    mock_pool.fetchval.side_effect = [None, "inserted-id"]
     fact = _make_fact()
     await initialized_store.ingest("user1", [fact])
-    # The vector should appear as one of the positional args to pool.execute
-    execute_args = mock_pool.execute.call_args.args
+    # The vector should appear as one of the positional args to pool.fetchval
+    fetchval_args = mock_pool.fetchval.call_args_list[-1].args
     # args: (sql, memory_id, user_id, session_id, fact_text, score, timestamp, vec)
-    assert any(isinstance(a, list) for a in execute_args), (
+    assert any(isinstance(a, list) for a in fetchval_args), (
         "Expected embedding vector (list[float]) as a SQL parameter"
     )
 
@@ -351,7 +416,6 @@ async def test_ingest_in_batch_dedup_skips_identical_vector(
     initialized_store: PostgresStore, mock_pool: AsyncMock
 ) -> None:
     """Two facts with the same text produce the same vector; second is skipped."""
-    mock_pool.fetchval.return_value = None  # persistent dedup finds nothing
     text = "Identical fact text that triggers in-batch deduplication"
     fact1 = _make_fact(text=text)
     fact2 = _make_fact(text=text)  # same embedding ⇒ in-batch dedup
@@ -364,7 +428,6 @@ async def test_ingest_multiple_distinct_facts(
     initialized_store: PostgresStore, mock_pool: AsyncMock
 ) -> None:
     """Two facts with distinct text are both inserted."""
-    mock_pool.fetchval.return_value = None
     fact1 = _make_fact(text="PostgreSQL is the primary database")
     fact2 = _make_fact(text="Redis handles session caching")
     ids = await initialized_store.ingest("user1", [fact1, fact2])

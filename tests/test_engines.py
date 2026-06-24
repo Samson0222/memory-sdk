@@ -44,8 +44,9 @@ def _make_fake_embedder(dims: int = 128) -> Callable[[str], list[float]]:
     """
 
     def embed(text: str) -> list[float]:
-        seed = int(hashlib.md5(text.encode()).hexdigest(), 16) % (2**32)
-        rng = random.Random(seed)
+        # MD5 & Random are used strictly for deterministic mock embedding generation in tests, not for security.
+        seed = int(hashlib.md5(text.encode()).hexdigest(), 16) % (2**32)  # noqa: S324
+        rng = random.Random(seed)  # noqa: S311
         vec = [rng.gauss(0, 1) for _ in range(dims)]
         norm = math.sqrt(sum(x * x for x in vec)) or 1.0
         return [x / norm for x in vec]
@@ -531,6 +532,27 @@ async def test_archive_empty_user_id_delete_raises(
     """delete rejects an empty user_id."""
     with pytest.raises(ValueError, match="user_id"):
         await archive_engine.delete("", "some-id")
+
+
+@pytest.mark.asyncio
+async def test_archive_empty_user_id_hybrid_search_raises(
+    archive_engine: ArchiveEngine,
+) -> None:
+    """hybrid_search rejects an empty user_id."""
+    q = SearchQuery(query="test", user_id="")
+    with pytest.raises(ValueError, match="user_id"):
+        await archive_engine.hybrid_search(q)
+
+
+@pytest.mark.asyncio
+async def test_archive_whitespace_user_id_hybrid_search_raises(
+    archive_engine: ArchiveEngine,
+) -> None:
+    """hybrid_search rejects a whitespace-only user_id."""
+    q = SearchQuery(query="test", user_id="   ")
+    with pytest.raises(ValueError, match="user_id"):
+        await archive_engine.hybrid_search(q)
+
 
 
 # ── ArchiveEngine — exception chaining ───────────────────────────────────────

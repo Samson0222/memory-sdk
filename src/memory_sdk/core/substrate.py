@@ -25,6 +25,14 @@ from memory_sdk.storage.base import BaseStateStore
 logger = logging.getLogger(__name__)
 
 
+def _hash_str(val: str | None) -> str:
+    if not val:
+        return ""
+    import hashlib
+    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
+
+
+
 def _require_user_id(user_id: str) -> None:
     """Raise ValueError if user_id is empty or whitespace-only."""
     if not user_id or not user_id.strip():
@@ -70,13 +78,13 @@ class SubstrateEngine:
         try:
             sections = await self._store.get_sections(user_id, section_names)
         except Exception as e:
-            logger.error("get_sections FAILED user=%s", user_id, exc_info=True)
+            logger.error("get_sections FAILED user=<redacted>", exc_info=True)
             raise MemoryStorageError(
                 f"Failed to get sections for user {user_id!r}"
             ) from e
         logger.debug(
             "get_sections user=%s requested=%s returned=%d",
-            user_id,
+            _hash_str(user_id),
             section_names,
             len(sections),
         )
@@ -111,8 +119,7 @@ class SubstrateEngine:
             await self._store.update_section(user_id, section_name, content)
         except Exception as e:
             logger.error(
-                "update_section FAILED user=%s section=%r",
-                user_id,
+                "update_section FAILED user=<redacted> section=%r",
                 section_name,
                 exc_info=True,
             )
@@ -121,7 +128,7 @@ class SubstrateEngine:
             ) from e
         logger.debug(
             "update_section user=%s section=%r chars=%d",
-            user_id,
+            _hash_str(user_id),
             section_name,
             len(content),
         )
@@ -152,8 +159,7 @@ class SubstrateEngine:
             await self._store.append_to_section(user_id, section_name, content)
         except Exception as e:
             logger.error(
-                "append_to_section FAILED user=%s section=%r",
-                user_id,
+                "append_to_section FAILED user=<redacted> section=%r",
                 section_name,
                 exc_info=True,
             )
@@ -162,7 +168,7 @@ class SubstrateEngine:
             ) from e
         logger.debug(
             "append_to_section user=%s section=%r chars=%d",
-            user_id,
+            _hash_str(user_id),
             section_name,
             len(content),
         )

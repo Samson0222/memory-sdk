@@ -102,7 +102,9 @@ def mock_substrate() -> AsyncMock:
 @pytest.fixture
 def mock_archive() -> AsyncMock:
     archive = AsyncMock()
-    archive.ingest.return_value = ["mock-id-1"]
+    async def mock_ingest(user_id, facts):
+        return [f.memory_id for f in facts]
+    archive.ingest.side_effect = mock_ingest
     return archive
 
 

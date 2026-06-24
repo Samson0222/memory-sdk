@@ -55,82 +55,82 @@ def mock_client() -> AsyncMock:
 
 def test_search_schema_has_correct_name() -> None:
     """Schema name must be exactly 'Search_Personal_History'."""
-    assert SEARCH_PERSONAL_HISTORY_SCHEMA["name"] == "Search_Personal_History"
+    assert SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["name"] == "Search_Personal_History"
 
 
 def test_search_schema_has_description() -> None:
     """Schema must include a non-empty description."""
-    assert "description" in SEARCH_PERSONAL_HISTORY_SCHEMA
-    assert len(SEARCH_PERSONAL_HISTORY_SCHEMA["description"]) > 0
+    assert "description" in SEARCH_PERSONAL_HISTORY_SCHEMA["function"]
+    assert len(SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["description"]) > 0
 
 
 def test_search_schema_has_parameters() -> None:
     """Schema must define a parameters object."""
-    assert "parameters" in SEARCH_PERSONAL_HISTORY_SCHEMA
+    assert "parameters" in SEARCH_PERSONAL_HISTORY_SCHEMA["function"]
 
 
 def test_search_schema_parameters_type_is_object() -> None:
     """The parameters section must declare type='object'."""
-    assert SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"]["type"] == "object"
+    assert SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"]["type"] == "object"
 
 
 def test_search_schema_has_query_property() -> None:
     """Schema properties must include 'query'."""
-    props = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"]["properties"]
+    props = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"]["properties"]
     assert "query" in props
 
 
 def test_search_schema_query_type_is_string() -> None:
     """'query' property must be typed as string."""
-    props = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"]["properties"]
+    props = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"]["properties"]
     assert props["query"]["type"] == "string"
 
 
 def test_search_schema_requires_query() -> None:
     """'query' must appear in the required array."""
-    required = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"].get("required", [])
+    required = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"].get("required", [])
     assert "query" in required
 
 
 def test_search_schema_has_before_date_property() -> None:
     """Schema properties must include 'before_date'."""
-    props = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"]["properties"]
+    props = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"]["properties"]
     assert "before_date" in props
 
 
 def test_search_schema_has_after_date_property() -> None:
     """Schema properties must include 'after_date'."""
-    props = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"]["properties"]
+    props = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"]["properties"]
     assert "after_date" in props
 
 
 def test_search_schema_before_date_is_optional() -> None:
     """'before_date' must NOT appear in the required array."""
-    required = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"].get("required", [])
+    required = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"].get("required", [])
     assert "before_date" not in required
 
 
 def test_search_schema_after_date_is_optional() -> None:
     """'after_date' must NOT appear in the required array."""
-    required = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"].get("required", [])
+    required = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"].get("required", [])
     assert "after_date" not in required
 
 
 def test_search_schema_before_date_has_description() -> None:
     """'before_date' property must have a description."""
-    props = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"]["properties"]
+    props = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"]["properties"]
     assert "description" in props["before_date"]
 
 
 def test_search_schema_after_date_has_description() -> None:
     """'after_date' property must have a description."""
-    props = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"]["properties"]
+    props = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"]["properties"]
     assert "description" in props["after_date"]
 
 
 def test_search_schema_no_date_filter_property() -> None:
     """The old composite 'date_filter' field must NOT appear in the schema."""
-    props = SEARCH_PERSONAL_HISTORY_SCHEMA["parameters"]["properties"]
+    props = SEARCH_PERSONAL_HISTORY_SCHEMA["function"]["parameters"]["properties"]
     assert "date_filter" not in props
 
 
@@ -139,40 +139,40 @@ def test_search_schema_no_date_filter_property() -> None:
 
 def test_delete_schema_has_correct_name() -> None:
     """Schema name must be exactly 'Delete_Memory'."""
-    assert DELETE_MEMORY_SCHEMA["name"] == "Delete_Memory"
+    assert DELETE_MEMORY_SCHEMA["function"]["name"] == "Delete_Memory"
 
 
 def test_delete_schema_has_description() -> None:
     """Schema must include a non-empty description."""
-    assert "description" in DELETE_MEMORY_SCHEMA
-    assert len(DELETE_MEMORY_SCHEMA["description"]) > 0
+    assert "description" in DELETE_MEMORY_SCHEMA["function"]
+    assert len(DELETE_MEMORY_SCHEMA["function"]["description"]) > 0
 
 
 def test_delete_schema_has_parameters() -> None:
     """Schema must define a parameters object."""
-    assert "parameters" in DELETE_MEMORY_SCHEMA
+    assert "parameters" in DELETE_MEMORY_SCHEMA["function"]
 
 
 def test_delete_schema_parameters_type_is_object() -> None:
     """The parameters section must declare type='object'."""
-    assert DELETE_MEMORY_SCHEMA["parameters"]["type"] == "object"
+    assert DELETE_MEMORY_SCHEMA["function"]["parameters"]["type"] == "object"
 
 
 def test_delete_schema_has_memory_id_property() -> None:
     """Schema properties must include 'memory_id'."""
-    props = DELETE_MEMORY_SCHEMA["parameters"]["properties"]
+    props = DELETE_MEMORY_SCHEMA["function"]["parameters"]["properties"]
     assert "memory_id" in props
 
 
 def test_delete_schema_memory_id_type_is_string() -> None:
     """'memory_id' property must be typed as string."""
-    props = DELETE_MEMORY_SCHEMA["parameters"]["properties"]
+    props = DELETE_MEMORY_SCHEMA["function"]["parameters"]["properties"]
     assert props["memory_id"]["type"] == "string"
 
 
 def test_delete_schema_requires_memory_id() -> None:
     """'memory_id' must appear in the required array."""
-    required = DELETE_MEMORY_SCHEMA["parameters"].get("required", [])
+    required = DELETE_MEMORY_SCHEMA["function"]["parameters"].get("required", [])
     assert "memory_id" in required
 
 
@@ -304,13 +304,13 @@ def toolkit(mock_client: AsyncMock) -> MemoryAgentToolkit:
 
 def test_toolkit_tool_schemas_contains_search(toolkit: MemoryAgentToolkit) -> None:
     """tool_schemas must include the Search_Personal_History schema."""
-    names = [s["name"] for s in toolkit.tool_schemas]
+    names = [s["function"]["name"] for s in toolkit.tool_schemas]
     assert "Search_Personal_History" in names
 
 
 def test_toolkit_tool_schemas_contains_delete(toolkit: MemoryAgentToolkit) -> None:
     """tool_schemas must include the Delete_Memory schema."""
-    names = [s["name"] for s in toolkit.tool_schemas]
+    names = [s["function"]["name"] for s in toolkit.tool_schemas]
     assert "Delete_Memory" in names
 
 
@@ -373,3 +373,26 @@ async def test_toolkit_delete_memory_returns_true(
     mock_client.delete_memory.return_value = True
     result = await toolkit.delete_memory({"memory_id": "mem-abc"})
     assert result is True
+
+
+@pytest.mark.asyncio
+async def test_search_accepts_json_string_arguments(mock_client: AsyncMock) -> None:
+    """search_personal_history() can parse a JSON string arguments payload."""
+    import json
+    args_json = json.dumps({"query": "FastAPI migration", "before_date": "2024-06-01"})
+    await search_personal_history(mock_client, "user1", args_json)
+    mock_client.search.assert_called_once()
+    call = mock_client.search.call_args
+    assert call.kwargs["before"].strftime("%Y-%m-%d") == "2024-06-01"
+
+
+@pytest.mark.asyncio
+async def test_delete_accepts_json_string_arguments(mock_client: AsyncMock) -> None:
+    """delete_memory() can parse a JSON string arguments payload."""
+    import json
+    args_json = json.dumps({"memory_id": "mem-123"})
+    await delete_memory(mock_client, "user1", args_json)
+    mock_client.delete_memory.assert_called_once()
+    call = mock_client.delete_memory.call_args
+    assert "mem-123" in str(call)
+

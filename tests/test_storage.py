@@ -30,8 +30,9 @@ def _make_fake_embedder(dims: int = 128) -> Callable[[str], list[float]]:
     """
 
     def embed(text: str) -> list[float]:
-        seed = int(hashlib.md5(text.encode()).hexdigest(), 16) % (2**32)
-        rng = random.Random(seed)
+        # MD5 & Random are used strictly for deterministic mock embedding generation in tests, not for security.
+        seed = int(hashlib.md5(text.encode()).hexdigest(), 16) % (2**32)  # noqa: S324
+        rng = random.Random(seed)  # noqa: S311
         vec = [rng.gauss(0, 1) for _ in range(dims)]
         norm = math.sqrt(sum(x * x for x in vec)) or 1.0
         return [x / norm for x in vec]
@@ -370,3 +371,22 @@ async def test_qdrant_delete_removes_fact_from_search(
     q = SearchQuery(query=text, user_id="user1")
     results = await qdrant_store.hybrid_search(q)
     assert not any(r.memory_id == fact.memory_id for r in results)
+
+
+@pytest.mark.asyncio
+async def test_qdrant_delete_cross_user_fails(
+    qdrant_store: QdrantStore,
+) -> None:
+    """Deleting a fact owned by user1 using user2's ID must fail and not delete the fact."""
+    fact = _make_fact("user1", "Fact to remain untouched by other users")
+    await qdrant_store.ingest("user1", [fact])
+
+    # Try deleting it as user2
+    result = await qdrant_store.delete("user2", fact.memory_id)
+    assert result is False
+
+    # Verify it is still retrievable for user1
+    q = SearchQuery(query="Fact to remain untouched", user_id="user1")
+    results = await qdrant_store.hybrid_search(q)
+    assert any(r.memory_id == fact.memory_id for r in results)
+

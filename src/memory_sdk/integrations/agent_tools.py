@@ -34,77 +34,92 @@ if TYPE_CHECKING:
 
 
 SEARCH_PERSONAL_HISTORY_SCHEMA: dict[str, Any] = {
-    "name": "Search_Personal_History",
-    "description": (
-        "Search the user's personal memory archive for relevant historical information. "
-        "Returns exact, high-fidelity records — never summaries."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "query": {
-                "type": "string",
-                "description": "Natural-language search string describing the information to retrieve.",
+    "type": "function",
+    "function": {
+        "name": "Search_Personal_History",
+        "description": (
+            "Search the user's personal memory archive for relevant historical information. "
+            "Returns exact, high-fidelity records — never summaries."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Natural-language search string describing the information to retrieve.",
+                },
+                "before_date": {
+                    "type": "string",
+                    "description": (
+                        "Return only records created before this date. Format: YYYY-MM-DD."
+                    ),
+                },
+                "after_date": {
+                    "type": "string",
+                    "description": (
+                        "Return only records created after this date. Format: YYYY-MM-DD."
+                    ),
+                },
             },
-            "before_date": {
-                "type": "string",
-                "description": (
-                    "Return only records created before this date. Format: YYYY-MM-DD."
-                ),
-            },
-            "after_date": {
-                "type": "string",
-                "description": (
-                    "Return only records created after this date. Format: YYYY-MM-DD."
-                ),
-            },
+            "required": ["query"],
         },
-        "required": ["query"],
     },
 }
 
 DELETE_MEMORY_SCHEMA: dict[str, Any] = {
-    "name": "Delete_Memory",
-    "description": (
-        "Permanently delete a specific memory record from the Deep Archive. "
-        "This action is irreversible."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "memory_id": {
-                "type": "string",
-                "description": "The unique identifier (UUID) of the memory record to delete.",
+    "type": "function",
+    "function": {
+        "name": "Delete_Memory",
+        "description": (
+            "Permanently delete a specific memory record from the Deep Archive. "
+            "This action is irreversible."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "memory_id": {
+                    "type": "string",
+                    "description": "The unique identifier (UUID) of the memory record to delete.",
+                },
             },
+            "required": ["memory_id"],
         },
-        "required": ["memory_id"],
     },
 }
+
 
 
 # ── Utility routing functions ─────────────────────────────────────────────────
 
 
+def _parse_arguments(arguments: dict[str, Any] | str) -> dict[str, Any]:
+    if isinstance(arguments, str):
+        import json
+        return json.loads(arguments)
+    return arguments
+
+
 async def search_personal_history(
     client: "MemoryClient",
     user_id: str,
-    arguments: dict[str, Any],
+    arguments: dict[str, Any] | str,
 ) -> list[ExtractedFact]:
     """Unpack tool arguments and route to ``MemoryClient.search()``.
 
     Args:
         client: Authenticated ``MemoryClient`` instance.
         user_id: Caller-supplied user identifier for scoping the search.
-        arguments: Dict of tool arguments as returned by the model.
+        arguments: Dict or JSON string of tool arguments as returned by the model.
             Must contain ``'query'``; ``'before_date'`` and ``'after_date'``
             are optional (each a ``YYYY-MM-DD`` string).
 
     Returns:
         Ranked list of ``ExtractedFact`` objects from the archive.
     """
-    query: str = arguments["query"]
-    before_date: str | None = arguments.get("before_date")
-    after_date: str | None = arguments.get("after_date")
+    parsed_args = _parse_arguments(arguments)
+    query: str = parsed_args["query"]
+    before_date: str | None = parsed_args.get("before_date")
+    after_date: str | None = parsed_args.get("after_date")
 
     from datetime import datetime, timezone
 
@@ -122,20 +137,21 @@ async def search_personal_history(
 async def delete_memory(
     client: "MemoryClient",
     user_id: str,
-    arguments: dict[str, Any],
+    arguments: dict[str, Any] | str,
 ) -> bool:
     """Unpack tool arguments and route to ``MemoryClient.delete_memory()``.
 
     Args:
         client: Authenticated ``MemoryClient`` instance.
         user_id: Caller-supplied user identifier (must own the record).
-        arguments: Dict of tool arguments as returned by the model.
+        arguments: Dict or JSON string of tool arguments as returned by the model.
             Must contain ``'memory_id'``.
 
     Returns:
         ``True`` if the record was found and deleted; ``False`` otherwise.
     """
-    memory_id: str = arguments["memory_id"]
+    parsed_args = _parse_arguments(arguments)
+    memory_id: str = parsed_args["memory_id"]
     return await client.delete_memory(user_id=user_id, memory_id=memory_id)
 
 
@@ -167,11 +183,11 @@ class MemoryAgentToolkit:
         """Return all tool schemas registered on this toolkit."""
         return [SEARCH_PERSONAL_HISTORY_SCHEMA, DELETE_MEMORY_SCHEMA]
 
-    async def search_history(self, arguments: dict[str, Any]) -> list[ExtractedFact]:
+    async def search_history(self, arguments: dict[str, Any] | str) -> list[ExtractedFact]:
         """Route a ``Search_Personal_History`` tool call to the archive.
 
         Args:
-            arguments: Tool arguments from the model.  Must contain ``'query'``;
+            arguments: Tool arguments from the model (dict or JSON string).  Must contain ``'query'``;
                 ``'before_date'`` and ``'after_date'`` are optional.
 
         Returns:
@@ -179,11 +195,11 @@ class MemoryAgentToolkit:
         """
         return await search_personal_history(self._client, self._user_id, arguments)
 
-    async def delete_memory(self, arguments: dict[str, Any]) -> bool:
+    async def delete_memory(self, arguments: dict[str, Any] | str) -> bool:
         """Route a ``Delete_Memory`` tool call to the archive.
 
         Args:
-            arguments: Tool arguments from the model.  Must contain ``'memory_id'``.
+            arguments: Tool arguments from the model (dict or JSON string).  Must contain ``'memory_id'``.
 
         Returns:
             ``True`` if the record was deleted; ``False`` if not found.
