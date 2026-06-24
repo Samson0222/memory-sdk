@@ -51,7 +51,7 @@ Configuration is managed via environment variables (see `.env.example`).
 | `HYBRID_SEARCH_ENABLED` | Enable hybrid search | `true`, `false` |
 
 > [!WARNING]
-> Mixed configurations are unsupported. `VECTOR_DB_TYPE` and `STATE_DB_TYPE` must be strictly compatible (i.e., both must be PostgreSQL, or both must be local/Qdrant).
+> Only specific combinations of state (substrate) and vector (archive) backends are supported: either both must use the PostgreSQL/pgvector backend, or they must use the local_json and qdrant backend combination respectively.
 
 ## Usage Overview
 

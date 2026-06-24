@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -37,6 +38,13 @@ from memory_sdk.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _hash_str(val: str | None) -> str:
+    if not val:
+        return ""
+    import hashlib
+    return hashlib.sha256(val.encode("utf-8")).hexdigest()[:12]
 
 # ── System prompts ─────────────────────────────────────────────────────────────
 
@@ -95,7 +103,7 @@ CRITICAL RULES — YOU MUST FOLLOW THESE WITHOUT EXCEPTION:
    written — never paraphrase them.
 5. Extract precise, atomic facts.  Each fact must capture one distinct,
    self-contained piece of information and be understandable without context.
-6. Assign an importance_score (0.0–1.0) reflecting technical significance:
+6. Assign an importance_score (0.0-1.0) reflecting technical significance:
      0.85-1.0 : Critical decisions, architecture changes, unresolved errors
      0.50-0.85: Implementation details, configuration changes, API decisions
      0.00-0.50: Routine exchanges, minor clarifications
@@ -195,8 +203,8 @@ class ConsolidationWorker:
         """
         logger.debug(
             "consolidate: start user=%s session=%s",
-            payload.user_id,
-            payload.session_id,
+            _hash_str(payload.user_id),
+            _hash_str(payload.session_id),
         )
         logger.info("consolidate: request started for redacted user")
         return await self._run_pipeline(payload)
@@ -223,7 +231,7 @@ class ConsolidationWorker:
                 "consolidate_hot: skipped score=%.3f threshold=%.3f user=%s",
                 importance_score,
                 self.HOT_CONSOLIDATION_THRESHOLD,
-                payload.user_id,
+                _hash_str(payload.user_id),
             )
             logger.info("consolidate_hot: skipped score=%.3f threshold=%.3f", importance_score, self.HOT_CONSOLIDATION_THRESHOLD)
             return None
@@ -231,8 +239,8 @@ class ConsolidationWorker:
         logger.debug(
             "consolidate_hot: TRIGGERED score=%.3f user=%s session=%s",
             importance_score,
-            payload.user_id,
-            payload.session_id,
+            _hash_str(payload.user_id),
+            _hash_str(payload.session_id),
         )
         logger.info("consolidate_hot: TRIGGERED score=%.3f", importance_score)
         return await self._run_pipeline(payload)
@@ -250,18 +258,18 @@ class ConsolidationWorker:
 
         # ── Step 1: Coreference Resolution ────────────────────────────────────
         resolved = await self._resolve_coreferences(transcript)
-        logger.debug("_run_pipeline: coreference done user=%s", payload.user_id)
+        logger.debug("_run_pipeline: coreference done user=%s", _hash_str(payload.user_id))
         logger.info("_run_pipeline: coreference done")
 
         # ── Step 2: Conflict Detection (Read-Before-Write) ────────────────────
         await self._detect_and_resolve_conflicts(payload.user_id, resolved)
-        logger.debug("_run_pipeline: conflict detection done user=%s", payload.user_id)
+        logger.debug("_run_pipeline: conflict detection done user=%s", _hash_str(payload.user_id))
         logger.info("_run_pipeline: conflict detection done")
 
         # ── Step 3: Extraction → Archive Ingest ───────────────────────────────
         facts = await self._extract_facts(payload.user_id, payload.session_id, resolved)
         logger.debug(
-            "_run_pipeline: extracted %d facts user=%s", len(facts), payload.user_id
+            "_run_pipeline: extracted %d facts user=%s", len(facts), _hash_str(payload.user_id)
         )
         logger.info("_run_pipeline: extracted %d facts", len(facts))
 
@@ -331,7 +339,7 @@ class ConsolidationWorker:
             logger.debug(
                 "_detect_and_resolve_conflicts: conflict resolved section=%r user=%s",
                 section_name,
-                user_id,
+                _hash_str(user_id),
             )
             await self._substrate.update_section(user_id, section_name, new_content)
 
@@ -371,6 +379,8 @@ class ConsolidationWorker:
                 continue
             try:
                 importance_score: float = float(item.get("importance_score", 0.5))
+                if not math.isfinite(importance_score):
+                    importance_score = 0.5
             except (TypeError, ValueError):
                 importance_score = 0.5
             facts.append(

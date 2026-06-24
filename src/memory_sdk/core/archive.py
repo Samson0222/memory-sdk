@@ -115,7 +115,7 @@ class ArchiveEngine:
                     exc_info=True,
                 )
                 raise MemoryStorageError(
-                    f"Failed to ingest facts for user {user_id!r}"
+                    "Failed to ingest facts due to a storage error"
                 ) from e
         logger.info(
             "ingest: complete user=<redacted> submitted=%d inserted=%d",
@@ -163,7 +163,7 @@ class ArchiveEngine:
         except Exception as e:
             logger.error("hybrid_search: FAILED user=<redacted>", exc_info=True)
             raise MemoryStorageError(
-                f"Failed to search archive for user {query.user_id!r}"
+                "Failed to search archive due to a storage error"
             ) from e
         logger.info(
             "hybrid_search: returned %d results user=<redacted>",
@@ -200,10 +200,10 @@ class ArchiveEngine:
                 exc_info=True,
             )
             raise MemoryStorageError(
-                f"Failed to delete memory_id={memory_id!r} for user {user_id!r}"
+                "Failed to delete fact due to a storage error"
             ) from e
         if result:
-            logger.info("delete: success memory_id=%s", memory_id)
+            logger.info("delete: success memory_id=<redacted>")
         else:
-            logger.info("delete: not found memory_id=%s", memory_id)
+            logger.info("delete: not found memory_id=<redacted>")
         return result

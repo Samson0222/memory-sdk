@@ -44,9 +44,11 @@ class MemoryPayload(BaseModel):
 
     @model_validator(mode="after")
     def verify_timestamp_tz(self) -> MemoryPayload:
-        """Enforce that timestamp is timezone-aware."""
-        if self.timestamp is not None and self.timestamp.tzinfo is None:
-            raise ValueError("timestamp must be a timezone-aware datetime")
+        """Enforce that timestamp is timezone-aware and normalize to UTC."""
+        if self.timestamp is not None:
+            if self.timestamp.tzinfo is None:
+                raise ValueError("timestamp must be a timezone-aware datetime")
+            self.timestamp = self.timestamp.astimezone(timezone.utc)
         return self
 
 
@@ -76,9 +78,11 @@ class ExtractedFact(BaseModel):
 
     @model_validator(mode="after")
     def verify_timestamp_tz(self) -> ExtractedFact:
-        """Enforce that timestamp is timezone-aware."""
-        if self.timestamp is not None and self.timestamp.tzinfo is None:
-            raise ValueError("timestamp must be a timezone-aware datetime")
+        """Enforce that timestamp is timezone-aware and normalize to UTC."""
+        if self.timestamp is not None:
+            if self.timestamp.tzinfo is None:
+                raise ValueError("timestamp must be a timezone-aware datetime")
+            self.timestamp = self.timestamp.astimezone(timezone.utc)
         return self
 
 
@@ -141,8 +145,12 @@ class SearchQuery(BaseModel):
     @model_validator(mode="after")
     def verify_dates_tz(self) -> SearchQuery:
         """Enforce that before and after are timezone-aware UTC datetimes."""
-        if self.before is not None and self.before.tzinfo is None:
-            raise ValueError("before must be a timezone-aware datetime")
-        if self.after is not None and self.after.tzinfo is None:
-            raise ValueError("after must be a timezone-aware datetime")
+        if self.before is not None:
+            if self.before.tzinfo is None:
+                raise ValueError("before must be a timezone-aware datetime")
+            self.before = self.before.astimezone(timezone.utc)
+        if self.after is not None:
+            if self.after.tzinfo is None:
+                raise ValueError("after must be a timezone-aware datetime")
+            self.after = self.after.astimezone(timezone.utc)
         return self

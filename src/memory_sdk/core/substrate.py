@@ -80,7 +80,7 @@ class SubstrateEngine:
         except Exception as e:
             logger.error("get_sections FAILED user=<redacted>", exc_info=True)
             raise MemoryStorageError(
-                f"Failed to get sections for user {user_id!r}"
+                "Failed to retrieve substrate sections due to a storage error"
             ) from e
         logger.debug(
             "get_sections user=%s requested=%s returned=%d",
@@ -124,7 +124,7 @@ class SubstrateEngine:
                 exc_info=True,
             )
             raise MemoryStorageError(
-                f"Failed to update section {section_name!r} for user {user_id!r}"
+                "Failed to update substrate section due to a storage error"
             ) from e
         logger.debug(
             "update_section user=%s section=%r chars=%d",
@@ -164,7 +164,7 @@ class SubstrateEngine:
                 exc_info=True,
             )
             raise MemoryStorageError(
-                f"Failed to append to section {section_name!r} for user {user_id!r}"
+                "Failed to append to substrate section due to a storage error"
             ) from e
         logger.debug(
             "append_to_section user=%s section=%r chars=%d",

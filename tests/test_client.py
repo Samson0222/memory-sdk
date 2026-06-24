@@ -460,4 +460,48 @@ def test_client_reads_local_run_mode_from_settings() -> None:
     assert client._run_mode == "local"
 
 
+@pytest.mark.asyncio
+async def test_aclose_closes_shared_store_once() -> None:
+    """aclose() only closes the shared store once when both roles share it."""
+    cfg = MemoryConfig(RUN_MODE="local")
+    store = AsyncMock()
+    archive = AsyncMock()
+    archive._store = store
+    substrate = AsyncMock()
+    substrate._store = store
+    client = MemoryClient(
+        settings=cfg,
+        _archive=archive,
+        _substrate=substrate,
+        _worker=AsyncMock(),
+    )
+
+    await client.aclose()
+
+    store.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_aclose_closes_separate_stores() -> None:
+    """aclose() closes both stores when they are independent instances."""
+    cfg = MemoryConfig(RUN_MODE="local")
+    store1 = AsyncMock()
+    archive = AsyncMock()
+    archive._store = store1
+    store2 = AsyncMock()
+    substrate = AsyncMock()
+    substrate._store = store2
+    client = MemoryClient(
+        settings=cfg,
+        _archive=archive,
+        _substrate=substrate,
+        _worker=AsyncMock(),
+    )
+
+    await client.aclose()
+
+    store1.close.assert_awaited_once()
+    store2.close.assert_awaited_once()
+
+
 

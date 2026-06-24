@@ -326,6 +326,7 @@ async def test_archive_search_pagination_no_overlap(
     page2 = await archive_engine.hybrid_search(q2)
 
     assert len(page1) == 2
+    assert len(page2) == 2
     ids1 = {r.memory_id for r in page1}
     ids2 = {r.memory_id for r in page2}
     assert ids1.isdisjoint(ids2)

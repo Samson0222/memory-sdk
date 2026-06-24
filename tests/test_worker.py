@@ -647,6 +647,32 @@ async def test_extracted_facts_returned_to_caller(
     assert facts[0].importance_score == 0.95
 
 
+@pytest.mark.asyncio
+async def test_consolidate_returns_only_inserted_facts(
+    mock_substrate: AsyncMock,
+    mock_archive: AsyncMock,
+) -> None:
+    """consolidate() filters out facts that were not acknowledged by archive.ingest."""
+    raw_facts = [
+        {"fact_text": "Fact A", "importance_score": 0.8},
+        {"fact_text": "Fact B", "importance_score": 0.9},
+    ]
+
+    async def ingest_first_only(user_id: str, facts: list[ExtractedFact]) -> list[str]:
+        return [facts[0].memory_id]
+
+    mock_archive.ingest.side_effect = ingest_first_only
+    llm = AsyncMock(side_effect=[_coref_resp(), _extract_resp(raw_facts)])
+    worker = ConsolidationWorker(
+        substrate=mock_substrate, archive=mock_archive, llm_fn=llm
+    )
+
+    facts = await worker.consolidate(_make_payload())
+
+    assert len(facts) == 1
+    assert facts[0].fact_text == "Fact A"
+
+
 # ── Error-handling ────────────────────────────────────────────────────────────
 
 
@@ -839,3 +865,27 @@ async def test_extraction_survives_plain_fenced_json(
 
     assert len(facts) == 1
     mock_archive.ingest.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_consolidate_handles_non_finite_importance_score(
+    mock_substrate: AsyncMock,
+    mock_archive: AsyncMock,
+) -> None:
+    """ConsolidationWorker falls back to 0.5 when importance_score is NaN or Infinity."""
+    for non_finite in ["NaN", "Infinity", "-Infinity"]:
+        raw_facts = [{"fact_text": f"Fact with score {non_finite}", "importance_score": float(non_finite)}]
+        # Mock archive to return the memory ID of whatever fact was passed in
+        async def mock_ingest(user_id: str, facts: list[ExtractedFact]) -> list[str]:
+            return [f.memory_id for f in facts]
+        mock_archive.ingest.side_effect = mock_ingest
+        
+        llm = AsyncMock(side_effect=[_coref_resp(), _extract_resp(raw_facts)])
+        worker = ConsolidationWorker(
+            substrate=mock_substrate, archive=mock_archive, llm_fn=llm
+        )
+
+        facts = await worker.consolidate(_make_payload())
+
+        assert len(facts) == 1
+        assert facts[0].importance_score == 0.5

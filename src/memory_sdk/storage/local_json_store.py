@@ -74,10 +74,7 @@ class LocalJsonStore(BaseStateStore):
             await fh.write(json.dumps(data, indent=2))
             await fh.flush()
             import os
-            try:
-                os.fsync(fh._file.fileno())
-            except Exception:
-                pass
+            os.fsync(fh._file.fileno())
         import os
         os.replace(str(temp_path), str(target_path))
 

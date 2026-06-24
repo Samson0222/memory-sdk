@@ -230,32 +230,26 @@ class QdrantStore(BaseVectorStore):
         await self._ensure_collection()
 
         dense_vec = self._embed_fn(query.query)
+        limit = max(100, query.offset + query.top_k * 2)
 
-        # Fetch all points matching user_id scoped filter using scroll (with payload and vectors)
-        all_points = []
-        offset = None
-        while True:
-            scroll_result = await self._client.scroll(
-                collection_name=self._collection_name,
-                scroll_filter=self._build_user_filter(query.user_id),
-                limit=1000,
-                with_payload=True,
-                with_vectors=True,
-                offset=offset,
-            )
-            points, next_offset = scroll_result
-            all_points.extend(points)
-            if not next_offset:
-                break
-            offset = next_offset
+        # Bounded candidate retrieval using query_points
+        hits = await self._client.query_points(
+            collection_name=self._collection_name,
+            query=dense_vec,
+            query_filter=self._build_user_filter(query.user_id),
+            limit=limit,
+            with_payload=True,
+            with_vectors=True,
+        )
+        candidate_points = hits.points if hasattr(hits, "points") else hits
 
-        if not all_points:
+        if not candidate_points:
             return []
 
         # Parse payloads into ExtractedFact objects and calculate dense scores manually
         facts_list: list[ExtractedFact] = []
         dense_score_map: dict[str, float] = {}
-        for p in all_points:
+        for p in candidate_points:
             payload = p.payload or {}
             # Retrieve vector and handle single unnamed vector
             vector_data = p.vector
