@@ -13,6 +13,7 @@ import random
 from typing import Callable
 
 import pytest
+import pytest_asyncio
 
 from memory_sdk.schemas import ExtractedFact, SearchQuery
 from memory_sdk.storage.local_json_store import LocalJsonStore
@@ -67,7 +68,7 @@ def embedder() -> Callable[[str], list[float]]:
     return _make_fake_embedder(dims=128)
 
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def qdrant_store(embedder: Callable[[str], list[float]]):
     store = QdrantStore(embed_fn=embedder, vector_size=128)
     try:

@@ -123,6 +123,8 @@ async def search_personal_history(
         Ranked list of ``ExtractedFact`` objects from the archive.
     """
     parsed_args = _parse_arguments(arguments)
+    if "query" not in parsed_args:
+        raise ValueError("Tool argument 'query' is required but missing.")
     query: str = parsed_args["query"]
     before_date: str | None = parsed_args.get("before_date")
     after_date: str | None = parsed_args.get("after_date")
@@ -167,6 +169,8 @@ async def delete_memory(
         ``True`` if the record was found and deleted; ``False`` otherwise.
     """
     parsed_args = _parse_arguments(arguments)
+    if "memory_id" not in parsed_args:
+        raise ValueError("Tool argument 'memory_id' is required but missing.")
     memory_id: str = parsed_args["memory_id"]
     return await client.delete_memory(user_id=user_id, memory_id=memory_id)
 

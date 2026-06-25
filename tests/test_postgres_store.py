@@ -20,9 +20,12 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import pytest_asyncio
 
 from memory_sdk.schemas import ExtractedFact, SearchQuery
 from memory_sdk.storage.postgres_store import PostgresStore
+
+pytestmark = pytest.mark.asyncio
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -101,8 +104,8 @@ def _make_mock_pool() -> AsyncMock:
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
 
-@pytest.fixture
-def mock_pool() -> AsyncMock:
+@pytest_asyncio.fixture
+async def mock_pool() -> AsyncMock:
     return _make_mock_pool()
 
 
@@ -115,7 +118,7 @@ def mock_asyncpg_connect() -> AsyncMock:
         yield mock_conn
 
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def initialized_store(mock_pool: AsyncMock) -> PostgresStore:
     """PostgresStore with asyncpg fully mocked; schema already initialized."""
     with patch("asyncpg.create_pool", new=AsyncMock(return_value=mock_pool)):

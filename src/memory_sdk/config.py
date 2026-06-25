@@ -15,7 +15,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -83,9 +83,21 @@ class MemoryConfig(BaseSettings):
         description="Vector store backend to use for the Deep Archive.",
     )
     STATE_DB_TYPE: Literal["postgresql", "local_json"] = Field(
-        default="local_json",
+        default="postgresql",
         description="State store backend for the Active Substrate.",
     )
+
+    @model_validator(mode="after")
+    def validate_backend_pairing(self) -> "MemoryConfig":
+        if self.VECTOR_DB_TYPE == "pgvector" and self.STATE_DB_TYPE != "postgresql":
+            raise ValueError(
+                "Invalid configuration: 'pgvector' vector DB requires 'postgresql' state DB."
+            )
+        if self.VECTOR_DB_TYPE == "qdrant" and self.STATE_DB_TYPE != "local_json":
+            raise ValueError(
+                "Invalid configuration: 'qdrant' vector DB requires 'local_json' state DB."
+            )
+        return self
 
     # --- Feature flags ---
     HYBRID_SEARCH_ENABLED: bool = Field(

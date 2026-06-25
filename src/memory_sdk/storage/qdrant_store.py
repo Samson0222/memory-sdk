@@ -189,6 +189,10 @@ class QdrantStore(BaseVectorStore):
                     )
 
                 vec = self._embed_fn(fact.fact_text)
+                if len(vec) != self._vector_size:
+                    raise ValueError(
+                        f"Embedder returned vector of length {len(vec)}, expected {self._vector_size}"
+                    )
 
                 # Level 1: in-batch dedup (catches duplicates before Qdrant indexes them).
                 if any(
@@ -267,13 +271,17 @@ class QdrantStore(BaseVectorStore):
         """
         await self._ensure_collection()
 
-        dense_vec = self._embed_fn(query.query)
+        query_vec = self._embed_fn(query.query)
+        if len(query_vec) != self._vector_size:
+            raise ValueError(
+                f"Embedder returned vector of length {len(query_vec)}, expected {self._vector_size}"
+            )
         limit = max(100, query.offset + query.top_k * 2)
 
         # Bounded candidate retrieval using query_points with user and date/time filters
         hits = await self._client.query_points(
             collection_name=self._collection_name,
-            query=dense_vec,
+            query=query_vec,
             query_filter=self._build_user_filter(
                 query.user_id, before=query.before, after=query.after
             ),
@@ -311,7 +319,7 @@ class QdrantStore(BaseVectorStore):
 
             # Compute dense score using _cosine_sim
             if vec:
-                dense_score_map[fact.memory_id] = _cosine_sim(dense_vec, vec)
+                dense_score_map[fact.memory_id] = _cosine_sim(query_vec, vec)
             else:
                 dense_score_map[fact.memory_id] = 0.0
 
