@@ -7,12 +7,19 @@ from memory_sdk.config import MemoryConfig, get_settings
 
 
 def fresh_config(**env_overrides) -> MemoryConfig:
-    """Instantiate a MemoryConfig isolated from any .env file on disk.
+    """Instantiate a MemoryConfig isolated from any .env file and environment.
 
-    Uses keyword arguments to inject field values directly, bypassing both
-    environment variables and the .env file so tests are hermetic.
+    Clears all MemoryConfig field names from ``os.environ`` before construction,
+    then uses keyword arguments to inject field values directly, ensuring
+    tests are fully hermetic even when env vars are set on the host.
     """
-    return MemoryConfig(_env_file=None, **env_overrides)
+    import os
+    from unittest.mock import patch
+
+    env_keys = list(MemoryConfig.model_fields.keys())
+    clean_env = {k: v for k, v in os.environ.items() if k not in env_keys}
+    with patch.dict(os.environ, clean_env, clear=True):
+        return MemoryConfig(_env_file=None, **env_overrides)
 
 
 class TestMemoryConfigDefaults:

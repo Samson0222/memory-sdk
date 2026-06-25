@@ -45,7 +45,7 @@ Configuration is managed via environment variables (see `.env.example`).
 
 | Environment Variable | Description | Options |
 | --- | --- | --- |
-| `RUN_MODE` | Operating mode | `local` (bypass isolation), `server` (strict `user_id` filtering) |
+| `RUN_MODE` | Operating mode | `local` (per-call `user_id` scoping; falls back to `default_local_user` for blank IDs), `server` (strict `user_id` validation and filtering) |
 | `VECTOR_DB_TYPE` | Vector database backend | `pgvector`, `qdrant` |
 | `STATE_DB_TYPE` | State database backend | `postgresql`, `local_json` |
 | `HYBRID_SEARCH_ENABLED` | Enable hybrid search | `true`, `false` |
@@ -78,9 +78,8 @@ client = MemoryClient()
 ## Integrations
 
 The SDK provides wrappers for seamless integration with agent frameworks:
-- **LangGraph / OpenAI-schema tools:** 
-  - `search_history(query, before_date, after_date)`
-  - `delete_memory(memory_id)`
+- **OpenAI function-calling tool names** (registered on the model): `Search_Personal_History`, `Delete_Memory`
+- **`MemoryAgentToolkit` convenience methods** (bound helpers): `search_history(...)`, `delete_memory(...)`
 
 ## Development
 

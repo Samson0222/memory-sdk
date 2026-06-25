@@ -293,7 +293,9 @@ class MemoryClient:
         """
         user_id = self._get_effective_user_id(user_id)
         logger.debug(
-            "get_state: user=%s sections=%s", _hash_str(user_id), section_names
+            "get_state: user=%s sections=%s",
+            _hash_str(user_id),
+            [_hash_str(s) for s in section_names] if section_names else None,
         )
         logger.info("get_state: request started for redacted user")
         return await self._substrate.get_sections(user_id, section_names)

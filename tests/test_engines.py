@@ -93,8 +93,12 @@ def embedder() -> Callable[[str], list[float]]:
 
 
 @pytest.fixture
-def qdrant_store(embedder: Callable[[str], list[float]]) -> QdrantStore:
-    return QdrantStore(embed_fn=embedder, vector_size=128)
+async def qdrant_store(embedder: Callable[[str], list[float]]):
+    store = QdrantStore(embed_fn=embedder, vector_size=128)
+    try:
+        yield store
+    finally:
+        await store.close()
 
 
 @pytest.fixture
@@ -616,3 +620,22 @@ async def test_archive_ingest_single_batch_when_within_limit() -> None:
 
     assert len(tracking_store.call_sizes) == 1
     assert tracking_store.call_sizes[0] == 5
+
+
+@pytest.mark.asyncio
+async def test_archive_ingest_rejects_mixed_user_payload_before_write() -> None:
+    """ingest raises ValueError for mixed user_ids before any batch is written."""
+    tracking_store = _BatchTrackingStore()
+    engine = ArchiveEngine(store=tracking_store, ingest_batch_size=2)
+
+    facts = [
+        _make_fact("user1", "Fact owned by user1"),
+        _make_fact("user2", "Fact owned by user2"),
+        _make_fact("user1", "Another user1 fact"),
+    ]
+
+    with pytest.raises(ValueError, match="user_id"):
+        await engine.ingest("user1", facts)
+
+    # No batches should have been written
+    assert tracking_store.call_sizes == []

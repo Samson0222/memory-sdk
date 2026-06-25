@@ -95,8 +95,14 @@ def _parse_arguments(arguments: dict[str, Any] | str) -> dict[str, Any]:
     if isinstance(arguments, str):
         import json
 
-        return json.loads(arguments)
-    return arguments
+        parsed = json.loads(arguments)
+    else:
+        parsed = arguments
+    if not isinstance(parsed, dict):
+        raise ValueError(
+            f"Tool arguments must be a JSON object/dict, got {type(parsed).__name__}"
+        )
+    return parsed
 
 
 async def search_personal_history(

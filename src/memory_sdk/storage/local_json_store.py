@@ -93,8 +93,8 @@ class LocalJsonStore(BaseStateStore):
                 os.fsync(dir_fd)
             finally:
                 os.close(dir_fd)
-        except Exception:
-            pass
+        except OSError as exc:
+            logger.debug("fsync parent directory failed: %s", exc)
 
     # ── BaseStateStore interface ───────────────────────────────────────────────
 

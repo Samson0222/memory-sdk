@@ -21,6 +21,7 @@ from memory_sdk.integrations.agent_tools import (
     DELETE_MEMORY_SCHEMA,
     SEARCH_PERSONAL_HISTORY_SCHEMA,
     MemoryAgentToolkit,
+    _parse_arguments,
     delete_memory,
     search_personal_history,
 )
@@ -405,3 +406,38 @@ async def test_delete_accepts_json_string_arguments(mock_client: AsyncMock) -> N
     mock_client.delete_memory.assert_called_once()
     call = mock_client.delete_memory.call_args
     assert "mem-123" in str(call)
+
+
+# ── _parse_arguments validation ───────────────────────────────────────────────
+
+
+def test_parse_arguments_rejects_json_array() -> None:
+    """_parse_arguments raises ValueError when given a JSON array string."""
+    with pytest.raises(ValueError, match="dict"):
+        _parse_arguments('["a", "b"]')
+
+
+def test_parse_arguments_rejects_json_scalar() -> None:
+    """_parse_arguments raises ValueError when given a JSON scalar string."""
+    with pytest.raises(ValueError, match="dict"):
+        _parse_arguments("42")
+
+
+def test_parse_arguments_rejects_json_null() -> None:
+    """_parse_arguments raises ValueError when given a JSON null string."""
+    with pytest.raises(ValueError, match="dict"):
+        _parse_arguments("null")
+
+
+def test_parse_arguments_accepts_dict() -> None:
+    """_parse_arguments passes through a valid dict."""
+    result = _parse_arguments({"query": "test"})
+    assert result == {"query": "test"}
+
+
+def test_parse_arguments_accepts_json_object_string() -> None:
+    """_parse_arguments parses a valid JSON object string."""
+    import json
+
+    result = _parse_arguments(json.dumps({"query": "test"}))
+    assert result == {"query": "test"}

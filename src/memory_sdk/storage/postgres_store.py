@@ -91,12 +91,7 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
 
     async def _ensure_initialized(self) -> None:
         """Lazily create the pool and schema on first access."""
-        if self._initialized:
-            return
-        async with self._init_lock:
-            if self._initialized:
-                return
-            await self.initialize_schema()
+        await self.initialize_schema()
 
     async def initialize_schema(self) -> None:
         """Create the asyncpg connection pool and ensure all tables exist.
@@ -112,75 +107,80 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         ``register_vector`` is passed as the pool ``init`` hook so the
         pgvector codec is active on every connection.
         """
-        try:
-            # Connect temporarily to run CREATE EXTENSION before pool registration hook runs
-            conn = await asyncpg.connect(self._dsn)
+        if self._initialized:
+            return
+        async with self._init_lock:
+            if self._initialized:
+                return
             try:
-                await conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
-            finally:
-                await conn.close()
+                # Connect temporarily to run CREATE EXTENSION before pool registration hook runs
+                conn = await asyncpg.connect(self._dsn)
+                try:
+                    await conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+                finally:
+                    await conn.close()
 
-            self._pool = await asyncpg.create_pool(self._dsn, init=register_vector)
+                self._pool = await asyncpg.create_pool(self._dsn, init=register_vector)
 
-            await self._pool.execute(
-                """
-                CREATE TABLE IF NOT EXISTS memory_state (
-                    user_id  TEXT PRIMARY KEY,
-                    sections JSONB NOT NULL DEFAULT '{}'::jsonb
-                );
-                """
+                await self._pool.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS memory_state (
+                        user_id  TEXT PRIMARY KEY,
+                        sections JSONB NOT NULL DEFAULT '{}'::jsonb
+                    );
+                    """
+                )
+
+                await self._pool.execute(
+                    f"""
+                    CREATE TABLE IF NOT EXISTS memory_archive (
+                        memory_id        TEXT        PRIMARY KEY,
+                        user_id          TEXT        NOT NULL,
+                        session_id       TEXT        NOT NULL,
+                        fact_text        TEXT        NOT NULL,
+                        importance_score FLOAT       NOT NULL,
+                        timestamp        TIMESTAMPTZ NOT NULL,
+                        embedding        vector({self._vector_size})
+                    );
+                    """
+                )
+
+                await self._pool.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS memory_archive_embedding_idx
+                    ON memory_archive USING hnsw (embedding vector_cosine_ops);
+                    """
+                )
+
+                await self._pool.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS memory_archive_user_ts_idx
+                    ON memory_archive (user_id, timestamp);
+                    """
+                )
+
+                await self._pool.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS memory_archive_fact_text_fts_idx
+                    ON memory_archive USING gin (to_tsvector('english', fact_text));
+                    """
+                )
+            except Exception as e:
+                if self._pool is not None:
+                    await self._pool.close()
+                    self._pool = None
+                if isinstance(e, asyncpg.PostgresError):
+                    raise MemoryStorageError(
+                        "Failed to initialize PostgreSQL schema"
+                    ) from e
+                raise
+
+            self._initialized = True
+            logger.info(
+                "PostgresStore schema ready vector_size=%d dedup_threshold=%s",
+                self._vector_size,
+                self._dedup_threshold,
             )
-
-            await self._pool.execute(
-                f"""
-                CREATE TABLE IF NOT EXISTS memory_archive (
-                    memory_id        TEXT        PRIMARY KEY,
-                    user_id          TEXT        NOT NULL,
-                    session_id       TEXT        NOT NULL,
-                    fact_text        TEXT        NOT NULL,
-                    importance_score FLOAT       NOT NULL,
-                    timestamp        TIMESTAMPTZ NOT NULL,
-                    embedding        vector({self._vector_size})
-                );
-                """
-            )
-
-            await self._pool.execute(
-                """
-                CREATE INDEX IF NOT EXISTS memory_archive_embedding_idx
-                ON memory_archive USING hnsw (embedding vector_cosine_ops);
-                """
-            )
-
-            await self._pool.execute(
-                """
-                CREATE INDEX IF NOT EXISTS memory_archive_user_ts_idx
-                ON memory_archive (user_id, timestamp);
-                """
-            )
-
-            await self._pool.execute(
-                """
-                CREATE INDEX IF NOT EXISTS memory_archive_fact_text_fts_idx
-                ON memory_archive USING gin (to_tsvector('english', fact_text));
-                """
-            )
-        except Exception as e:
-            if self._pool is not None:
-                await self._pool.close()
-                self._pool = None
-            if isinstance(e, asyncpg.PostgresError):
-                raise MemoryStorageError(
-                    "Failed to initialize PostgreSQL schema"
-                ) from e
-            raise
-
-        self._initialized = True
-        logger.info(
-            "PostgresStore schema ready vector_size=%d dedup_threshold=%s",
-            self._vector_size,
-            self._dedup_threshold,
-        )
 
     async def close(self) -> None:
         """Gracefully close the asyncpg connection pool.

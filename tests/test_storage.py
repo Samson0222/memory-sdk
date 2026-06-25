@@ -68,8 +68,12 @@ def embedder() -> Callable[[str], list[float]]:
 
 
 @pytest.fixture
-def qdrant_store(embedder: Callable[[str], list[float]]) -> QdrantStore:
-    return QdrantStore(embed_fn=embedder, vector_size=128)
+async def qdrant_store(embedder: Callable[[str], list[float]]):
+    store = QdrantStore(embed_fn=embedder, vector_size=128)
+    try:
+        yield store
+    finally:
+        await store.close()
 
 
 # ── LocalJsonStore — get_sections ─────────────────────────────────────────────

@@ -96,6 +96,11 @@ class ArchiveEngine:
             MemoryStorageError: If the storage backend raises any exception.
         """
         _require_user_id(user_id)
+        for fact in facts:
+            if fact.user_id != user_id:
+                raise ValueError(
+                    f"Fact user_id {fact.user_id!r} does not match ingest user_id {user_id!r}"
+                )
         logger.info(
             "ingest: start user=<redacted> facts=%d batch_size=%d",
             len(facts),

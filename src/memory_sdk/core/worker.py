@@ -350,8 +350,8 @@ class ConsolidationWorker:
                 continue
             if section_name not in known_sections:
                 logger.warning(
-                    "_detect_and_resolve_conflicts: LLM returned unknown section=%r",
-                    section_name,
+                    "_detect_and_resolve_conflicts: LLM returned unknown section=%s",
+                    _hash_str(section_name),
                 )
                 continue
             logger.debug(
