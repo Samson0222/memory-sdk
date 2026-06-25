@@ -394,6 +394,10 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
                             f"Fact user_id {fact.user_id!r} does not match ingest user_id {user_id!r}"
                         )
                     vec = self._embed_fn(fact.fact_text)
+                    if len(vec) != self._vector_size:
+                        raise ValueError(
+                            f"Embedder returned vector of length {len(vec)}, expected {self._vector_size}"
+                        )
 
                     # Level 1: in-batch deduplication (guards within-call duplicates).
                     if any(
@@ -482,10 +486,33 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
         """
         await self._ensure_initialized()
         query_vec = self._embed_fn(query.query)
+        if len(query_vec) != self._vector_size:
+            raise ValueError(
+                f"Embedder returned vector of length {len(query_vec)}, expected {self._vector_size}"
+            )
 
         rows = await self._pool.fetch(  # type: ignore[union-attr]
             """
-            WITH ranked_docs AS (
+            WITH candidate_docs AS (
+                (
+                    SELECT * FROM memory_archive
+                    WHERE ($1::TEXT IS NULL OR user_id = $1)
+                      AND ($2::TIMESTAMPTZ IS NULL OR timestamp > $2)
+                      AND ($3::TIMESTAMPTZ IS NULL OR timestamp < $3)
+                    ORDER BY embedding <=> $5
+                    LIMIT GREATEST($8 + $9, 100)
+                )
+                UNION
+                (
+                    SELECT * FROM memory_archive
+                    WHERE ($1::TEXT IS NULL OR user_id = $1)
+                      AND ($2::TIMESTAMPTZ IS NULL OR timestamp > $2)
+                      AND ($3::TIMESTAMPTZ IS NULL OR timestamp < $3)
+                    ORDER BY ts_rank(to_tsvector('english', fact_text), plainto_tsquery('english', $7)) DESC
+                    LIMIT GREATEST($8 + $9, 100)
+                )
+            ),
+            ranked_docs AS (
                 SELECT
                     memory_id, user_id, session_id, fact_text,
                     importance_score, timestamp,
@@ -494,10 +521,7 @@ class PostgresStore(BaseVectorStore, BaseStateStore):
                         to_tsvector('english', fact_text),
                         plainto_tsquery('english', $7)
                     ) AS raw_sparse_score
-                FROM memory_archive
-                WHERE ($1::TEXT IS NULL OR user_id = $1)
-                  AND ($2::TIMESTAMPTZ IS NULL OR timestamp > $2)
-                  AND ($3::TIMESTAMPTZ IS NULL OR timestamp < $3)
+                FROM candidate_docs
             ),
             normalized_docs AS (
                 SELECT *,

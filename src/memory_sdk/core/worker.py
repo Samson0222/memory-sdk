@@ -128,7 +128,7 @@ If no extractable facts are present, output: {"facts": []}
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
-_MARKDOWN_JSON_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
+_MARKDOWN_JSON_RE = re.compile(r"^```(?:json)?\s*([\s\S]*?)\s*```$", re.IGNORECASE)
 
 
 def _strip_markdown_json(raw: str) -> str:
@@ -139,10 +139,11 @@ def _strip_markdown_json(raw: str) -> str:
     returns the raw string unchanged so ``json.loads`` can attempt to parse it
     directly (and surface a clear error if the response is genuinely malformed).
     """
-    match = _MARKDOWN_JSON_RE.search(raw)
+    raw_stripped = raw.strip()
+    match = _MARKDOWN_JSON_RE.match(raw_stripped)
     if match:
         return match.group(1).strip()
-    return raw.strip()
+    return raw_stripped
 
 
 def _format_transcript(messages: list[ChatMessage]) -> str:
@@ -355,8 +356,8 @@ class ConsolidationWorker:
                 )
                 continue
             logger.debug(
-                "_detect_and_resolve_conflicts: conflict resolved section=%r user=%s",
-                section_name,
+                "_detect_and_resolve_conflicts: conflict resolved section=%s user=%s",
+                _hash_str(section_name),
                 _hash_str(user_id),
             )
             await self._substrate.update_section(user_id, section_name, new_content)

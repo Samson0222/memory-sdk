@@ -30,7 +30,7 @@ class TestMemoryConfigDefaults:
         assert fresh_config().VECTOR_DB_TYPE == "pgvector"
 
     def test_state_db_type_default(self) -> None:
-        assert fresh_config().STATE_DB_TYPE == "local_json"
+        assert fresh_config().STATE_DB_TYPE == "postgresql"
 
     def test_hybrid_search_enabled_default(self) -> None:
         assert fresh_config().HYBRID_SEARCH_ENABLED is True
@@ -64,15 +64,17 @@ class TestMemoryConfigEnvOverrides:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("VECTOR_DB_TYPE", "qdrant")
+        monkeypatch.setenv("STATE_DB_TYPE", "local_json")
         config = MemoryConfig(_env_file=None)
         assert config.VECTOR_DB_TYPE == "qdrant"
 
-    def test_state_db_type_postgresql_override(
+    def test_state_db_type_local_json_override(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("STATE_DB_TYPE", "postgresql")
+        monkeypatch.setenv("VECTOR_DB_TYPE", "qdrant")
+        monkeypatch.setenv("STATE_DB_TYPE", "local_json")
         config = MemoryConfig(_env_file=None)
-        assert config.STATE_DB_TYPE == "postgresql"
+        assert config.STATE_DB_TYPE == "local_json"
 
     def test_hybrid_search_disabled_override(
         self, monkeypatch: pytest.MonkeyPatch
